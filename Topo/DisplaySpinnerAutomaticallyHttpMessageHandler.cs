@@ -11,7 +11,9 @@ namespace Topo
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            _spinnerService.Show();
+            if (_spinnerService.IsQuiet)
+                return await base.SendAsync(request, cancellationToken);
+
             try
             {
                 return await base.SendAsync(request, cancellationToken);
