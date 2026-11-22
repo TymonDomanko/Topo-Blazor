@@ -282,6 +282,51 @@ namespace Topo.Services
             return days;
         }
 
+        // The day the logbook says each lower level was earned (member|award -> day), for the Scouts who have one to record. One profile at a
+        // time, handed back straight away. A Scout whose logbook cannot be read, or cannot say, is left out and takes the higher level's day.
+        private async Task<Dictionary<string, DateTime>> EarnedDaysAsync(List<(string memberId, AwardTier tier, DateTime day)> lowerLevels, IReadOnlyList<AwardTier> tiers,
+            IReadOnlyList<MemberListModel> youth, Action<string>? progress, ICheckPacing? pacing)
+        {
+            var earned = new Dictionary<string, DateTime>();
+            foreach (var scout in lowerLevels.GroupBy(l => l.memberId))
+            {
+                var member = youth.First(m => m.id == scout.Key);
+                progress?.Invoke($"{Name(member)}'s logbook, for the day each lower level was earned");
+                try
+                {
+                    if (pacing != null)
+                        await pacing.WaitForGapAsync();
+                    await _terrainAPIService.AssumeProfile(member.id);
+                    pacing?.ProfileTakenOn();
+                    pacing?.ThrowIfPageNeedsTerrain();
+                    var metrics = await _terrainAPIService.GetMemberLogbookMetrics(member.id);
+                    var nights = metrics.results.FirstOrDefault(r => r.name == "total_nights_camped")?.value ?? 0;
+                    var kilometres = (metrics.results.FirstOrDefault(r => r.name == "total_distance_hiked")?.value ?? 0) / 1000.0;
+                    var entries = await ReadEntriesAsync(member.id, pacing);
+                    var days = CamperWalkaboutRules.EarnedDates(scout.Select(l => l.tier), entries, nights, kilometres);
+                    foreach (var (tierId, day) in days)
+                        if (day != null)
+                            earned[scout.Key + "|" + tierId] = day.Value;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Not readable now: the higher level's day is used
+                }
+                finally
+                {
+                    await _terrainAPIService.RevokeAssumedProfiles();
+                    pacing?.ProfileReturned();
+                }
+            }
+            return earned;
+        }
+
+        private static string Trim(string body) => body.Length > 160 ? body.Substring(0, 160) : body;
+
         // Terrain's own additional award records for a unit, as member|award
         private async Task<HashSet<string>> TerrainRecordsAsync(string unitId) =>
             (await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results
