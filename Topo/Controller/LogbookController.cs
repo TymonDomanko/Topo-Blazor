@@ -95,13 +95,7 @@ namespace Topo.Controller
             catch (OperationCanceledException)
             {
             }
-            _cancel?.Dispose();
-            _cancel = null;
         }
-
-        // Leaving the page stops the reading, so a Scout's profile is not left taken on for the next page. A Scout already being read is
-        // finished first.
-        public void Dispose() => _cancel?.Cancel();
 
         // Reads the logbook of each Scout not read yet, one at a time, showing each as soon as it is in
         private async Task Load()
@@ -110,9 +104,7 @@ namespace Topo.Controller
             var unread = model.Members.Where(m => !_logbooks.ContainsKey(m.id))
                 .Select(m => new KeyValuePair<string, string>(m.id, $"{m.first_name} {m.last_name}")).ToList();
             if (unread.Count == 0)
-            {
                 return;
-            }
 
             _cancel = new CancellationTokenSource();
             Loading = true;
@@ -122,18 +114,12 @@ namespace Topo.Controller
 
         private async Task ReadAsync(List<KeyValuePair<string, string>> unread, int version, CancellationToken cancellationToken)
         {
-            var failed = new List<string>();
             try
             {
                 await _LogbookService.ReadLogbooksAsync(unread,
                     logbook => { if (version == _loadVersion) { _logbooks[logbook.MemberId] = logbook; InvokeAsync(StateHasChanged); } },
                     step => { if (version == _loadVersion) { Progress = step; InvokeAsync(StateHasChanged); } },
-                    cancellationToken,
-                    name => failed.Add(name));
-                if (version == _loadVersion && failed.Count > 0)
-                {
-                    ErrorMessage = $"Couldn't read the logbook of {string.Join(", ", failed)}; Terrain would not give it.";
-                }
+                    cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -141,9 +127,7 @@ namespace Topo.Controller
             catch (Exception)
             {
                 if (version == _loadVersion)
-                {
                     ErrorMessage = "Couldn't read the logbooks from Terrain.";
-                }
             }
             finally
             {
@@ -160,9 +144,7 @@ namespace Topo.Controller
         {
             var member = model.Members.FirstOrDefault(m => m.id == change.Id);
             if (member != null)
-            {
                 member.selected = change.Ticked;
-            }
         }
 
         internal void ClearTicks()
@@ -213,8 +195,7 @@ namespace Topo.Controller
         // The report is made from what is on the page: the ticked people's entries, or everyone's when none are ticked
         internal async Task<byte[]> LogbookReport(OutputType outputType = OutputType.PDF)
         {
-            var ticked = model.Members.Where(m => m.selected).ToList();
-            var chosen = (ticked.Count > 0 ? ticked : model.Members).Where(m => _logbooks.ContainsKey(m.id)).Select(m => _logbooks[m.id]);
+            var chosen = ReportScope.Chosen(model.Members).Where(m => _logbooks.ContainsKey(m.id)).Select(m => _logbooks[m.id]);
             var serialisedReportData = JsonConvert.SerializeObject(MemberLogbook.ReportRows(chosen));
 
             var groupName = _storageService.GroupName ?? "";

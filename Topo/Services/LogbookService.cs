@@ -6,11 +6,11 @@ namespace Topo.Services
 {
     public interface ILogbookService
     {
+        public Task<List<MemberLogbookReportViewModel>> GenerateLogbookData(List<KeyValuePair<string, string>> selectedMembers);
         // Each Scout's totals and entries, read one Scout at a time (a logbook is only readable with that Scout's profile taken on).
-        // onRead is told about each Scout as soon as they are read, so a page can show them while the rest are still coming. A Scout whose
-        // logbook Terrain will not give (or that cannot be read) is passed to onFailed by name and the others carry on.
+        // onRead is told about each Scout as soon as they are read, so a page can show them while the rest are still coming.
         public Task<List<MemberLogbook>> ReadLogbooksAsync(IReadOnlyList<KeyValuePair<string, string>> members, Action<MemberLogbook>? onRead = null,
-            Action<string>? progress = null, CancellationToken cancellationToken = default, Action<string>? onFailed = null);
+            Action<string>? progress = null, CancellationToken cancellationToken = default);
     }
     public class LogbookService : ILogbookService
     {
@@ -21,8 +21,11 @@ namespace Topo.Services
             _terrainAPIService = terrainAPIService;
         }
 
+        public async Task<List<MemberLogbookReportViewModel>> GenerateLogbookData(List<KeyValuePair<string, string>> selectedMembers) =>
+            MemberLogbook.ReportRows(await ReadLogbooksAsync(selectedMembers));
+
         public async Task<List<MemberLogbook>> ReadLogbooksAsync(IReadOnlyList<KeyValuePair<string, string>> members, Action<MemberLogbook>? onRead = null,
-            Action<string>? progress = null, CancellationToken cancellationToken = default, Action<string>? onFailed = null)
+            Action<string>? progress = null, CancellationToken cancellationToken = default)
         {
             var logbooks = new List<MemberLogbook>();
             try
@@ -31,16 +34,7 @@ namespace Topo.Services
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     progress?.Invoke($"{members[i].Value} ({i + 1} of {members.Count})");
-                    MemberLogbook logbook;
-                    try
-                    {
-                        logbook = await ReadLogbookAsync(members[i].Key, members[i].Value);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        onFailed?.Invoke(members[i].Value);
-                        continue;
-                    }
+                    var logbook = await ReadLogbookAsync(members[i].Key, members[i].Value);
                     logbooks.Add(logbook);
                     onRead?.Invoke(logbook);
                 }
@@ -54,7 +48,7 @@ namespace Topo.Services
 
         private async Task<MemberLogbook> ReadLogbookAsync(string memberId, string memberName)
         {
-            // assuming this Scout replaces the one before, so there is no revoke between Scouts (ReadLogbooksAsync revokes at the end)
+            await _terrainAPIService.RevokeAssumedProfiles();
             await _terrainAPIService.AssumeProfile(memberId);
             var getMemberLogbookMetrics = await _terrainAPIService.GetMemberLogbookMetrics(memberId);
             var totalNightsCamped = getMemberLogbookMetrics.results.Where(r => r.name == "total_nights_camped").FirstOrDefault()?.value ?? 0;
@@ -64,7 +58,7 @@ namespace Topo.Services
             if (getMemberLogbookSummary != null)
             {
                 // The summary only lists the entries; each one's detail is a request of its own. They are read a few at a time
-                // (all while this Scout's profile is assumed) and come back in the order listed.
+                // (all while this Scout's profile is assumed) and come back in the order listed, so the report is unchanged.
                 var logbookDetails = await ReadsAtOnce.SelectAsync(getMemberLogbookSummary.results,
                     summaryResult => _terrainAPIService.GetMemberLogbookDetail(memberId, summaryResult.id));
                 foreach (var getLogbookDetail in logbookDetails)
