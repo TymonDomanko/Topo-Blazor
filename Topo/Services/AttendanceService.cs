@@ -97,7 +97,7 @@ namespace Topo.Services
                 var cacheKey = $"{string.Join(",", calendarIds.OrderBy(c => c))}|{start:yyyyMMdd}";
                 if (!_earlier.TryGetValue(cacheKey, out var earlier))
                 {
-                    earlier = await _unitReportService.GetEventsForCalendars(start, end, calendarIds, cancellationToken, step => progress?.Invoke($"further back, {step}"));
+                    earlier = await _unitReportService.GetEventsForCalendars(start, end, calendarIds, cancellationToken, step => progress?.Invoke($"further back, {step}"), eventsRead);
                     _earlier[cacheKey] = earlier;
                 }
                 input.EarlierEvents.AddRange(earlier);
@@ -118,14 +118,13 @@ namespace Topo.Services
             }
 
             // The last ten nights are the ten most recent, so when the shorter look has found that many the longer one would give
-            // exactly the same answer and is not read. When it is read it contains the shorter look, so the events already read are
-            // kept and only the ones not seen before are read.
+            // exactly the same answer and is not read. When it is read it contains the shorter look (and the shorter look's own look-back),
+            // so the events already read are kept and only the ones not seen before are read.
             var eventsRead = new Dictionary<string, Topo.Model.Program.GetEventResultModel>();
             var recent = AttendanceBuilder.Recent(await GetAttendance(unitId, DateTime.Today.AddDays(-RecentDaysFirst), DateTime.Today, new[] { calendar }, progress, cancellationToken, eventsRead), nights);
             if (recent.Nights >= nights)
             {
                 return recent;
-            }
             return AttendanceBuilder.Recent(await GetAttendance(unitId, DateTime.Today.AddDays(-RecentDays), DateTime.Today, new[] { calendar }, progress, cancellationToken, eventsRead), nights);
         }
     }
