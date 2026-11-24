@@ -450,11 +450,15 @@ namespace Topo.Services
                     var span = Math.Max(1, line.MonthSpan);
                     sheet.Range[row, 1].Text = span >= 3 ? line.Month : line.Month.Substring(0, Math.Min(3, line.Month.Length));
                     if (span > 1)
+                    {
                         sheet.Range[row, 1, row + span - 1, 1].Merge();
+                    }
                     sheet.Range[row, 1].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignCenter;
                     sheet.Range[row, 1].CellStyle.VerticalAlignment = ExcelVAlign.VAlignCenter;
                     if (span >= 3)
+                    {
                         sheet.Range[row, 1].CellStyle.Rotation = 90;
+                    }
                 }
                 sheet.Range[row, 2].Text = line.DateText;
                 sheet.Range[row, 3].Text = line.Activity;
@@ -464,7 +468,9 @@ namespace Topo.Services
                     sheet.Range[row, 4 + i].Text = value;
                 }
                 if (shaded)
+                {
                     sheet.Range[row, 2, row, last].CellStyle.Color = band;
+                }
                 shaded = !shaded;
                 Border(row, 1, row, last);
             }
@@ -500,16 +506,22 @@ namespace Topo.Services
                     for (var i = 0; i < values.Length; i++)
                         sheet.Range[row, i + 1 + (i == 0 ? 0 : 1)].Text = values[i];
                     if (banded)
+                    {
                         sheet.Range[row, 1, row, columnCount + 1].CellStyle.Color = band;
+                    }
                     banded = !banded;
                     Border(row, 1, row, columnCount + 1);
                 }
             }
 
             if (program.Locations.Count > 0)
+            {
                 Fill(Table("Locations", new[] { "Location", "Address" }, program.Locations.Select(l => new[] { l.Name, l.Address })));
+            }
             if (program.Contacts.Count > 0)
+            {
                 Fill(Table("Contact Details", new[] { "Leader", "Position", "Email" }, program.Contacts.Select(c => new[] { c.Name, c.Position, c.Email })));
+            }
 
             sheet.SetColumnWidth(1, 6);
             sheet.SetColumnWidth(2, 11);

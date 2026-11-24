@@ -15,7 +15,9 @@ namespace Topo.Services
         {
             var list = calendars.ToList();
             if (!string.IsNullOrEmpty(unitId) && list.Any(c => c.Key == unitId))
+            {
                 return unitId;
+            }
             return FindForUnit(list, unitName);
         }
 
