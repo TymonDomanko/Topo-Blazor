@@ -1177,9 +1177,13 @@ namespace Topo.Services
             // time in / signature / time out / signature, or a single tick box.
             var infoHeadings = new List<string>();
             if (options.IncludeRegisteredColumn)
+            {
                 infoHeadings.Add("Registered");
+            }
             if (options.IncludePaidColumn)
+            {
                 infoHeadings.Add("Paid");
+            }
             var attendanceHeadings = options.UseTimeInOutSignature
                 ? new[] { "Time In", "Signature", "Time Out", "Signature" }
                 : new[] { "Attended" };
@@ -1256,7 +1260,9 @@ namespace Topo.Services
 
                 // tall enough for the sideways headings
                 if (infoHeadings.Count > 0 || options.IncludeParticipationColumns)
+                {
                     sheet.SetRowHeight(rowNumber, 62);
+                }
             }
 
             // Names longer than this wrap onto two lines, so the name columns stay narrow enough for a portrait page
@@ -1292,7 +1298,9 @@ namespace Topo.Services
             // the first row of each page after the first, so the height of each page can be added up
             var pageBreakRows = new List<int>();
             if (!groups.Any())
+            {
                 WriteHeader();
+            }
             foreach (var group in groups)
             {
                 if (group.Heading != null)
@@ -2462,7 +2470,9 @@ namespace Topo.Services
                     sheet.Range[rowNumber, 1].CellStyle.Font.Bold = true;
                     sheet.Range[rowNumber, 2].Text = page.Status;
                     if (page.Ready)
+                    {
                         sheet.Range[rowNumber, 2].CellStyle.Color = Colour("#9cf250");
+                    }
 
                     // The Participates in each Challenge Area and the Leads, against what the milestone asks for
                     rowNumber += 2;
@@ -2478,7 +2488,9 @@ namespace Topo.Services
                         sheet.Range[rowNumber, 2].Number = area.Count;
                         sheet.Range[rowNumber, 3].Number = area.Target;
                         if (area.Met)
+                        {
                             sheet.Range[rowNumber, 1, rowNumber, 3].CellStyle.Color = Colour("#9cf250");
+                        }
                     }
                     sheet.Range[rowNumber - page.Areas.Count, 1, rowNumber, 3].BorderAround();
                     sheet.Range[rowNumber - page.Areas.Count, 1, rowNumber, 3].BorderInside();
@@ -2515,7 +2527,9 @@ namespace Topo.Services
                     sheet.HPageBreaks.Add(sheet.Range[rowNumber, 1]);
                     rowNumber = WriteMilestoneForm(sheet, rowNumber, lastColumn, charactersAcross, page);
                     if (page.EventReviews.Count > 0)
+                    {
                         rowNumber = WriteMilestoneAnswers(sheet, rowNumber, lastColumn, charactersAcross, "What they wrote about events", page.EventReviews, "");
+                    }
                 }
 
                 sheet.SetColumnWidth(1, 28);
