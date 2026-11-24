@@ -122,7 +122,7 @@
         </div>
     </div>
 
-    <ReportButtons Name="OAS Worksheet" OnPdf="OASWorksheetPdfClick" OnXlsx="OASWorksheetXlsxClick" Disabled="@(!CanMake)" />
+    <ReportButtons Name="OAS Worksheet" OnPdf="OASWorksheetPdfClick" OnXlsx="OASWorksheetXlsxClick" Disabled="@string.IsNullOrEmpty(model.UnitId)" />
 
     @if (Sheets.Count > 0)
     {
