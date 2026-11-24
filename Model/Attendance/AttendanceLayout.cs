@@ -154,7 +154,9 @@ namespace Topo.Model.Attendance
                     row.Cells.Add(new AttendanceCell { Text = lastSeenText == "" ? "Not seen" : lastSeenText, Colour = FlagColour(level) });
                     row.Cells.Add(new AttendanceCell { Text = nightsSince?.ToString() ?? "", Colour = FlagColour(level) });
                     if (level != "")
+                    {
                         flags.Add(new AttendanceFlag { Name = row.Name, Patrol = row.Patrol, NightsSince = nightsSince!.Value, LastSeen = lastSeenText, Level = level });
+                    }
                 }
                 row.Cells.AddRange(measures.Select(m => Cell(data, member, m)));
                 return row;
