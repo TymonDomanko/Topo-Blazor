@@ -1176,9 +1176,13 @@ namespace Topo.Services
             // time in / signature / time out / signature, or a single tick box.
             var infoHeadings = new List<string>();
             if (options.IncludeRegisteredColumn)
+            {
                 infoHeadings.Add("Registered");
+            }
             if (options.IncludePaidColumn)
+            {
                 infoHeadings.Add("Paid");
+            }
             var attendanceHeadings = options.UseTimeInOutSignature
                 ? new[] { "Time In", "Signature", "Time Out", "Signature" }
                 : new[] { "Attended" };
@@ -1255,7 +1259,9 @@ namespace Topo.Services
 
                 // tall enough for the sideways headings
                 if (infoHeadings.Count > 0 || options.IncludeParticipationColumns)
+                {
                     sheet.SetRowHeight(rowNumber, 62);
+                }
             }
 
             // Names longer than this wrap onto two lines, so the name columns stay narrow enough for a portrait page
@@ -1291,7 +1297,9 @@ namespace Topo.Services
             // the first row of each page after the first, so the height of each page can be added up
             var pageBreakRows = new List<int>();
             if (!groups.Any())
+            {
                 WriteHeader();
+            }
             foreach (var group in groups)
             {
                 if (group.Heading != null)
