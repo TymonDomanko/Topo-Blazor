@@ -125,6 +125,7 @@ namespace Topo.Services
             if (recent.Nights >= nights)
             {
                 return recent;
+            }
             return AttendanceBuilder.Recent(await GetAttendance(unitId, DateTime.Today.AddDays(-RecentDays), DateTime.Today, new[] { calendar }, progress, cancellationToken, eventsRead), nights);
         }
     }

@@ -295,7 +295,9 @@ namespace Topo.Services
                 try
                 {
                     if (pacing != null)
+                    {
                         await pacing.WaitForGapAsync();
+                    }
                     await _terrainAPIService.AssumeProfile(member.id);
                     pacing?.ProfileTakenOn();
                     pacing?.ThrowIfPageNeedsTerrain();
@@ -306,7 +308,9 @@ namespace Topo.Services
                     var days = CamperWalkaboutRules.EarnedDates(scout.Select(l => l.tier), entries, nights, kilometres);
                     foreach (var (tierId, day) in days)
                         if (day != null)
+                        {
                             earned[scout.Key + "|" + tierId] = day.Value;
+                        }
                 }
                 catch (OperationCanceledException)
                 {
