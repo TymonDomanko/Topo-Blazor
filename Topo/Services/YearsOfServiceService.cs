@@ -6,6 +6,7 @@ using Topo.Model.BadgeStore;
 using Topo.Model.Members;
 using Topo.Model.Milestone;
 using Topo.Model.Progress;
+using Topo.Model.TestBuild;
 using Topo.Model.Wallchart;
 using Topo.Model.YearsOfService;
 
@@ -321,6 +322,8 @@ namespace Topo.Services
 
         public async Task<AwardWriteSummary> PresentAsync(IEnumerable<AwardRow> rows, DateTime presented)
         {
+            // the test build lets these through on the years of service switch
+            using var writes = YearsOfServiceWrites.Begin();
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
             var summary = new AwardWriteSummary();
@@ -378,6 +381,8 @@ namespace Topo.Services
 
         public async Task<BadgeStoreWriteResult> CreateStoreAsync()
         {
+            // the test build lets these through on the years of service switch
+            using var writes = YearsOfServiceWrites.Begin();
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
             var result = await _badgeStoreService.CreateStoreEventAsync(GetUser(), GetUserName(), GroupId);
@@ -394,6 +399,8 @@ namespace Topo.Services
 
         public async Task<BadgeStoreWriteResult> StartAsync(DateTime from)
         {
+            // the test build lets these through on the years of service switch
+            using var writes = YearsOfServiceWrites.Begin();
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
             var cache = await LoadCacheAsync();
