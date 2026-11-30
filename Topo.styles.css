@@ -1,3 +1,21 @@
+/* /Pages/BadgeOrder.razor.rz.scp.css */
+/* A long name or mark wraps rather than pushing the quantity off the side */
+.line-name[b-o8zvjo2fkw] {
+    min-width: 0;
+}
+
+/* On a phone the quantity buttons are big enough to tap, and the fields have text large enough that the browser does not zoom in on them */
+@media (max-width: 640.98px) {
+    .quantity-button[b-o8zvjo2fkw] {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+        font-size: 1.25rem;
+    }
+
+    .order-field[b-o8zvjo2fkw] {
+        font-size: 1rem;
+    }
+}
 /* /Pages/PatrolPlanner/PatrolPlanner.razor.rz.scp.css */
 .patrol-board[b-2c46t3i2kg] {
     display: flex;
