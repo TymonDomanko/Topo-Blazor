@@ -25,7 +25,7 @@ else if (Status != null && !Status.StoreFound)
     <div class="card-body">
         <div class="d-flex align-items-center gap-2 mb-2">
             <label for="unit" class="mb-0">Units</label>
-            <select id="unit" class="form-select form-select-sm" style="max-width: 14rem" value="@UnitId" @onchange="UnitChange" disabled="@Loading">
+            <select id="unit" class="form-select form-select-sm order-field" style="max-width: 14rem" value="@UnitId" @onchange="UnitChange" disabled="@Loading">
                 <option value="">All units</option>
                 @foreach (var unit in Units)
                 {
@@ -58,10 +58,10 @@ else if (Status != null && !Status.StoreFound)
             <div class="text-muted small mb-1">@(ChangingDate ? "Choose the day to count from for these units." : "Choose the day to count awarded badges from for the units with no order recorded. Topo remembers each unit's day once you mark an order as placed.")</div>
             <div class="d-flex align-items-center gap-2 mb-2">
                 <label for="from-date" class="mb-0">Count from</label>
-                <input type="date" id="from-date" class="form-control form-control-sm" style="max-width: 11rem" @bind="From" @bind:format="yyyy-MM-dd" />
+                <input type="date" id="from-date" class="form-control form-control-sm order-field" style="max-width: 11rem" @bind="From" @bind:format="yyyy-MM-dd" />
             </div>
         }
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-grid d-sm-flex align-items-sm-center gap-2">
             <button type="button" class="btn btn-primary btn-sm" id="show" @onclick="ShowBadgesClick" disabled="@Loading">Show badges</button>
             @if (!CanPickDate)
             {
@@ -91,18 +91,18 @@ else if (Status != null && !Status.StoreFound)
                 <div class="bg-light px-3 py-1 small fw-bold text-muted border-top">@group.Key</div>
                 @foreach (var line in group)
                 {
-                    <div class="d-flex align-items-center gap-3 px-3 py-1 border-top">
-                        <div class="flex-grow-1">@line.Name</div>
-                        <div class="text-end small" style="min-width: 14rem">
+                    <div class="d-flex align-items-center gap-2 gap-sm-3 px-3 py-1 border-top">
+                        <div class="line-name flex-grow-1 d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-sm-between gap-1 gap-sm-3">
+                            <div>@line.Name</div>
                             @if (!line.InShop)
                             {
-                                <span class="badge bg-warning text-dark">Not in the shop, order by hand</span>
+                                <span class="badge bg-warning text-dark text-wrap text-start">Not in the shop, order by hand</span>
                             }
                         </div>
-                        <div class="d-flex align-items-center gap-1">
-                            <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Fewer" @onclick="() => Change(line, -1)">-</button>
+                        <div class="d-flex flex-shrink-0 align-items-center gap-1">
+                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button" aria-label="Fewer" @onclick="() => Change(line, -1)">-</button>
                             <span class="text-center fw-bold" style="min-width: 1.75rem">@line.Count</span>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="More" @onclick="() => Change(line, 1)">+</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button" aria-label="More" @onclick="() => Change(line, 1)">+</button>
                         </div>
                     </div>
                 }
@@ -119,13 +119,13 @@ else if (Status != null && !Status.StoreFound)
             cannot read them from the shop. The shop shows the real price, with any discount.
         </div>
 
-        <div class="alert alert-warning py-2 d-flex align-items-center justify-content-between gap-3" id="signin-note">
+        <div class="alert alert-warning py-2 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 gap-sm-3" id="signin-note">
             <span>Sign in to the Scout Shop first, with your Scout Shop account. Some badges can only be bought by an adult leader.
                 The cart link works either way, but checkout may refuse leader-only badges until you are signed in.</span>
             <a class="btn btn-outline-dark btn-sm text-nowrap" id="shop-login" href="@ScoutShopLoginUrl" target="_blank" rel="noopener">Go to the Scout Shop login</a>
         </div>
 
-        <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="d-grid d-sm-flex flex-sm-wrap align-items-sm-center gap-2">
             @{
                 var links = CartLinks;
             }
@@ -142,8 +142,10 @@ else if (Status != null && !Status.StoreFound)
             <div class="card border-warning mt-3" id="confirm">
                 <div class="card-body">
                     <p class="mb-2">Record @DateTime.Today.ToString("dd/MM/yyyy") as the day of the last order for @string.Join(", ", LinesUnits.Select(UnitName))? The next order will count badges awarded in each of them from that day. This adds a record for each unit to the group's records event in Terrain.</p>
-                    <button type="button" class="btn btn-warning" id="confirm-yes" @onclick="ConfirmPlacedClick" disabled="@Busy">Yes, record it</button>
-                    <button type="button" class="btn btn-outline-secondary" id="confirm-cancel" @onclick="CancelPlacedClick" disabled="@Busy">Cancel</button>
+                    <div class="d-grid d-sm-block gap-2">
+                        <button type="button" class="btn btn-warning" id="confirm-yes" @onclick="ConfirmPlacedClick" disabled="@Busy">Yes, record it</button>
+                        <button type="button" class="btn btn-outline-secondary" id="confirm-cancel" @onclick="CancelPlacedClick" disabled="@Busy">Cancel</button>
+                    </div>
                 </div>
             </div>
         }
