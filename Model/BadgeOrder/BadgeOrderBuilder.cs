@@ -14,6 +14,37 @@ namespace Topo.Model.BadgeOrder
         public int Count { get; set; }
         public ShopVariant? Shop { get; set; }
         public bool InShop => Shop != null;
+        // Left out of this order by the leader: not in the cart or the copied list, and kept for a later order when this one is marked as placed
+        public bool LeftOut { get; set; }
+        // A badge starts out left out when it was left out of an earlier order (it stays out until the leader puts it back) and when the shop does not
+        // sell it, as it has to be ordered by hand
+        public bool LeftOutByDefault => HeldSince != null || !InShop;
+        // The day each unit's badges on this line were counted from, by unit id
+        public Dictionary<string, DateTime> CountedFrom { get; set; } = new Dictionary<string, DateTime>();
+        // The earliest day counted from because the badge was left out of an earlier order; null when it was not
+        public DateTime? HeldSince { get; set; }
+        // What names the badge in the records: the shop's product and option, or the group and name when the shop has none
+        public string Key => Shop != null ? $"{Shop.Handle}/{Shop.Option}" : $"{Group}/{Name}";
+
+        // One more or one fewer. Taking off the last one leaves the badge out, with its quantity as it was, instead of ordering none of it:
+        // "Put back" orders it again.
+        public void Change(int by)
+        {
+            if (by < 0 && Count + by < 1)
+            {
+                LeftOut = true;
+                return;
+            }
+            Count += by;
+        }
+    }
+
+    // What one unit was awarded from an earlier day, for the badges that were left out of an order and are still to be counted from then
+    public class EarlierFigures
+    {
+        public string UnitId { get; set; } = "";
+        public DateTime From { get; set; }
+        public SectionReportModel Figures { get; set; } = new SectionReportModel();
     }
 
     // Turns what was awarded in a period (the Section/Group Report's badges, for every unit of the group) into an order for the Scout Shop. Each
@@ -112,11 +143,76 @@ namespace Topo.Model.BadgeOrder
                     Add(lines, PeakGroup, $"{sectionName} Peak Award", section.Badges.PeakAwards, null);
                 }
             }
-            return lines
-                .OrderBy(l => Array.IndexOf(GroupOrder, l.Group))
-                .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            return Sorted(lines);
         }
+
+        // The order for units each counted from its own day, with the badges left out of an earlier order counted from the day they have been
+        // waiting since (held: for each unit, each badge's day; earlier: what the unit was awarded from each of those days)
+        public static List<BadgeOrderLine> Build(SectionReportSet report, IReadOnlyDictionary<string, DateTime> fromByUnit,
+            IReadOnlyDictionary<string, Dictionary<string, DateTime>> held, IEnumerable<EarlierFigures> earlier)
+        {
+            var lines = Build(report);
+            // How many of each badge each unit has so far
+            var counted = new Dictionary<(string unit, string key), int>();
+            foreach (var section in report.Sections)
+            {
+                foreach (var own in LinesOf(section))
+                {
+                    var line = lines.First(l => SameBadge(l, own));
+                    line.CountedFrom[section.UnitId] = fromByUnit.TryGetValue(section.UnitId, out var from) ? from.Date : report.From.Date;
+                    counted[(section.UnitId, line.Key)] = counted.GetValueOrDefault((section.UnitId, line.Key)) + own.Count;
+                }
+            }
+            foreach (var figures in earlier)
+            {
+                if (!held.TryGetValue(figures.UnitId, out var badges))
+                {
+                    continue;
+                }
+                foreach (var own in LinesOf(figures.Figures))
+                {
+                    if (!badges.TryGetValue(own.Key, out var since) || since.Date != figures.From.Date)
+                    {
+                        continue;
+                    }
+                    var line = lines.FirstOrDefault(l => l.Key == own.Key);
+                    if (line == null)
+                    {
+                        line = new BadgeOrderLine { Group = own.Group, Name = own.Name, Shop = own.Shop };
+                        lines.Add(line);
+                    }
+                    // The earlier day takes in everything counted since the unit's own day, so only the difference is added
+                    line.Count += own.Count - counted.GetValueOrDefault((figures.UnitId, line.Key));
+                    line.CountedFrom[figures.UnitId] = since.Date;
+                    line.HeldSince = line.HeldSince == null || since.Date < line.HeldSince ? since.Date : line.HeldSince;
+                }
+            }
+            return Sorted(lines);
+        }
+
+        // The badges of a unit to keep for a later order: those on a line left out, each with the day it was counted from
+        public static Dictionary<string, DateTime> HeldFor(string unitId, IEnumerable<BadgeOrderLine> lines)
+        {
+            var held = new Dictionary<string, DateTime>();
+            foreach (var line in lines.Where(l => l.LeftOut))
+            {
+                if (line.CountedFrom.TryGetValue(unitId, out var from))
+                {
+                    held[line.Key] = from;
+                }
+            }
+            return held;
+        }
+
+        private static List<BadgeOrderLine> LinesOf(SectionReportModel section) => Build(new SectionReportSet { Sections = new List<SectionReportModel> { section } });
+
+        private static bool SameBadge(BadgeOrderLine a, BadgeOrderLine b) =>
+            a.Group == b.Group && (b.Shop != null ? a.Shop?.VariantId == b.Shop.VariantId : a.Shop == null && a.Name == b.Name);
+
+        private static List<BadgeOrderLine> Sorted(IEnumerable<BadgeOrderLine> lines) => lines
+            .OrderBy(l => Array.IndexOf(GroupOrder, l.Group))
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         private static ShopVariant? Shop(Dictionary<string, string> products, string section, string option) =>
             products.TryGetValue(section, out var handle) ? ScoutShopCatalog.Find(handle, option) : null;
@@ -178,7 +274,7 @@ namespace Topo.Model.BadgeOrder
             var links = new List<string>();
             var current = new List<string>();
             var length = prefix.Length;
-            foreach (var entry in lines.Where(l => l.Shop != null && l.Count > 0).Select(l => $"{l.Shop!.VariantId}:{l.Count.ToString(CultureInfo.InvariantCulture)}"))
+            foreach (var entry in lines.Where(l => l.Shop != null && l.Count > 0 && !l.LeftOut).Select(l => $"{l.Shop!.VariantId}:{l.Count.ToString(CultureInfo.InvariantCulture)}"))
             {
                 // the comma that separates it from the one before
                 var added = entry.Length + (current.Count > 0 ? 1 : 0);
@@ -203,7 +299,7 @@ namespace Topo.Model.BadgeOrder
         public static string AsText(IEnumerable<BadgeOrderLine> lines)
         {
             var text = new StringBuilder();
-            foreach (var line in lines.Where(l => l.Count > 0))
+            foreach (var line in lines.Where(l => l.Count > 0 && !l.LeftOut))
             {
                 text.Append(line.Count.ToString(CultureInfo.InvariantCulture)).Append(" x ");
                 text.Append(line.Shop != null ? $"{line.Shop.Product}: {line.Shop.Option}" : line.Name + " (not in the shop)");

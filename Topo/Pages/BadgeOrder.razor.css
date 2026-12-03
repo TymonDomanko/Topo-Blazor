@@ -14,4 +14,8 @@
     .order-field {
         font-size: 1rem;
     }
+
+    .leave-button {
+        min-height: 2.5rem;
+    }
 }

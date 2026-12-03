@@ -109,10 +109,17 @@ namespace Topo.Model.BadgeStore
 
         // Whether an award would only repeat what the store already says. A request with no presented date does not count
         // as different from a record that has one, because posting it would take the presented date away.
-        public static bool IsAlreadyRecorded(BadgeStoreContents contents, string memberId, string awardId, DateTime awarded, DateTime? presented)
+        public static bool IsAlreadyRecorded(BadgeStoreContents contents, string memberId, string awardId, DateTime awarded, DateTime? presented,
+            IReadOnlyDictionary<string, DateTime>? held = null)
         {
             var existing = contents.Records.FirstOrDefault(r => r.MemberId == memberId && r.AwardId == awardId);
             if (existing == null || existing.Awarded.Date != awarded.Date)
+            {
+                return false;
+            }
+            // A different list of badges left out is something new to say
+            var wanted = held ?? new Dictionary<string, DateTime>();
+            if (existing.Held.Count != wanted.Count || wanted.Any(h => !existing.Held.TryGetValue(h.Key, out var day) || day.Date != h.Value.Date))
             {
                 return false;
             }
