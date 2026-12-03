@@ -26,6 +26,16 @@ A unit with no order recorded counts from a day the leader picks. "Change date" 
 the group's store event (Settings, Years of service, "Create the records event"). Topo cannot see the shop, so an order that is placed but not marked
 as placed will be counted again by the next person.
 
+## Leaving badges out
+
+"Leave out" takes a line out of the cart and the copied list, for badges to be ordered another time (bought in bulk, say). When the order is marked
+as placed, each unit's record also lists the badges left out, each with the day it was counted from. The next order counts those badges from that day,
+and everything else from the order day, so a badge left out comes back with any more awarded since, and keeps its first day while it stays out. It
+comes back left out, and stays out of each order until the leader presses "Put back" and orders it, when it is dropped from the list. Badges the shop does
+not sell start out left out too (they are ordered by hand, so they are put back when the leader is ready to), and so does a badge taken down to none with
+-: its last one is left out with its quantity as it was, rather than ordering none of it. The count comes from Terrain's records each time, so a quantity
+changed with - or + is not carried over. Without a marked order nothing moves, so there is nothing to keep.
+
 ## The cart link
 
 `https://scoutshop.com.au/cart/<variant id>:<quantity>,<variant id>:<quantity>` adds each badge to a cart and goes to the shop's checkout, with nothing

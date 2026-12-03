@@ -53,6 +53,7 @@ The text is one JSON object:
 | `a` | The Terrain additional award id, for example `camper_award_10`, `walkabout_50`, `first_aid` (the list is `GET templates /additional-awards/specifications.json`) |
 | `d` | Date awarded, `yyyy-MM-dd` (required for `award`) |
 | `p` | Date presented, `yyyy-MM-dd` (optional) |
+| `h` | Badge order records only (optional): the badges left out of the order, as `{"<badge>":"yyyy-MM-dd"}`, each with the day it is still to be counted from. A badge is `<shop product>/<option>`, or `<group>/<name>` when the shop has none |
 
 Rules for reading:
 

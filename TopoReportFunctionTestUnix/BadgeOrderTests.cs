@@ -230,6 +230,165 @@ namespace TopoReportFunctionTest
             Assert.IsNull(BadgeOrderRecords.LastOrder(new BadgeStoreContents(), "scout-unit"));
         }
 
+        private static readonly DateTime Spring = new DateTime(2026, 9, 1);
+        private static readonly DateTime Summer = new DateTime(2026, 11, 1);
+
+        private static SectionReportModel Unit(string unitId, int camping3 = 0, int camping4 = 0, int peak = 0)
+        {
+            var model = Section("scout", b =>
+            {
+                if (camping3 > 0)
+                {
+                    b.OasStages.Add(new OasStageCount { Stream = "Camping", Stage = 3, Count = camping3 });
+                }
+                if (camping4 > 0)
+                {
+                    b.OasStages.Add(new OasStageCount { Stream = "Camping", Stage = 4, Count = camping4 });
+                }
+                b.PeakAwards = peak;
+            });
+            model.UnitId = unitId;
+            return model;
+        }
+
+        private static Dictionary<string, DateTime> From(DateTime day, params string[] units) => units.ToDictionary(u => u, _ => day);
+
+        private static Dictionary<string, Dictionary<string, DateTime>> Held(string unitId, string key, DateTime since) =>
+            new Dictionary<string, Dictionary<string, DateTime>> { [unitId] = new Dictionary<string, DateTime> { [key] = since } };
+
+        private static readonly Dictionary<string, Dictionary<string, DateTime>> NothingHeld = new Dictionary<string, Dictionary<string, DateTime>>();
+        private const string Camping3 = "oas-camping-badge/Stage 3";
+
+        [TestMethod]
+        public void ABadgeLeftOutIsNotInTheCartOrTheCopiedList()
+        {
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 2, camping4: 1)));
+            lines.Single(l => l.Key == Camping3).LeftOut = true;
+            var stage4 = ScoutShopCatalog.Find("oas-camping-badge", "Stage 4")!;
+            Assert.AreEqual($"https://scoutshop.com.au/cart/{stage4.VariantId}:1", BadgeOrderBuilder.CartLinks(lines).Single());
+            Assert.AreEqual("1 x OAS Camping Badge: Stage 4\n", BadgeOrderBuilder.AsText(lines));
+        }
+
+        [TestMethod]
+        public void ALeftOutBadgeIsKeptForEachUnitThatWasAwardedItWithTheDayItWasCountedFrom()
+        {
+            var froms = new Dictionary<string, DateTime> { ["a"] = Spring, ["b"] = Summer, ["c"] = Summer };
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 2), Unit("b", camping3: 1), Unit("c", camping4: 1)), froms, NothingHeld, new EarlierFigures[0]);
+            Assert.AreEqual(3, lines.Single(l => l.Key == Camping3).Count);
+            lines.Single(l => l.Key == Camping3).LeftOut = true;
+            Assert.AreEqual(Spring, BadgeOrderBuilder.HeldFor("a", lines)[Camping3]);
+            Assert.AreEqual(Summer, BadgeOrderBuilder.HeldFor("b", lines)[Camping3]);
+            Assert.AreEqual(0, BadgeOrderBuilder.HeldFor("c", lines).Count);
+        }
+
+        [TestMethod]
+        public void ABadgeLeftOutEarlierIsCountedFromThatDayAndTheOthersFromTheLastOrder()
+        {
+            // Since the last order: one stage 3 and one stage 4. Since spring: three of each.
+            var earlier = new EarlierFigures { UnitId = "a", From = Spring, Figures = Unit("a", camping3: 3, camping4: 3) };
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 1, camping4: 1)), From(Summer, "a"), Held("a", Camping3, Spring), new[] { earlier });
+            var held = lines.Single(l => l.Key == Camping3);
+            Assert.AreEqual(3, held.Count);
+            Assert.AreEqual(Spring, held.HeldSince);
+            var other = lines.Single(l => l.Key != Camping3);
+            Assert.AreEqual(1, other.Count);
+            Assert.IsNull(other.HeldSince);
+            // Left out again, it keeps the first day; ordered, there is nothing to keep
+            Assert.AreEqual(0, BadgeOrderBuilder.HeldFor("a", lines).Count);
+            held.LeftOut = true;
+            Assert.AreEqual(Spring, BadgeOrderBuilder.HeldFor("a", lines)[Camping3]);
+        }
+
+        [TestMethod]
+        public void ABadgeLeftOutEarlierComesBackWithNothingNewAwarded()
+        {
+            var earlier = new EarlierFigures { UnitId = "a", From = Spring, Figures = Unit("a", camping3: 2) };
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a")), From(Summer, "a"), Held("a", Camping3, Spring), new[] { earlier });
+            Assert.AreEqual(2, lines.Single().Count);
+            Assert.AreEqual(Spring, lines.Single().HeldSince);
+        }
+
+        [TestMethod]
+        public void ABadgeLeftOutEarlierStartsOutLeftOutAndOneTheShopDoesNotSellDoesToo()
+        {
+            var earlier = new EarlierFigures { UnitId = "a", From = Spring, Figures = Unit("a", camping3: 3) };
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 1, camping4: 1, peak: 1)), From(Summer, "a"), Held("a", Camping3, Spring), new[] { earlier });
+            Assert.IsTrue(lines.Single(l => l.Key == Camping3).LeftOutByDefault);
+            Assert.IsFalse(lines.Single(l => l.Key.StartsWith("oas-camping-badge/Stage 4")).LeftOutByDefault);
+            Assert.IsTrue(lines.Single(l => !l.InShop).LeftOutByDefault);
+        }
+
+        [TestMethod]
+        public void TakingTheLastOneOffLeavesTheBadgeOutWithItsQuantityAndPuttingItBackOrdersItAgain()
+        {
+            var line = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 2))).Single();
+            line.Change(-1);
+            Assert.AreEqual(1, line.Count);
+            Assert.IsFalse(line.LeftOut);
+            line.Change(-1);
+            Assert.AreEqual(1, line.Count);
+            Assert.IsTrue(line.LeftOut);
+            Assert.AreEqual(0, BadgeOrderBuilder.CartLinks(new[] { line }).Count);
+            line.LeftOut = false;
+            Assert.AreEqual(1, BadgeOrderBuilder.CartLinks(new[] { line }).Count);
+        }
+
+        [TestMethod]
+        public void OnlyTheUnitThatLeftABadgeOutCountsItFromEarlier()
+        {
+            var earlier = new EarlierFigures { UnitId = "a", From = Spring, Figures = Unit("a", camping3: 5) };
+            var lines = BadgeOrderBuilder.Build(Report(Unit("a", camping3: 1), Unit("b", camping3: 4)), From(Summer, "a", "b"), Held("a", Camping3, Spring), new[] { earlier });
+            Assert.AreEqual(9, lines.Single().Count);
+            Assert.AreEqual(Spring, lines.Single().CountedFrom["a"]);
+            Assert.AreEqual(Summer, lines.Single().CountedFrom["b"]);
+        }
+
+        [TestMethod]
+        public void OnlyDaysBeforeTheOneAUnitIsCountedFromAreReadAsEarlier()
+        {
+            var held = new Dictionary<string, Dictionary<string, DateTime>>
+            {
+                ["a"] = new Dictionary<string, DateTime> { ["x"] = Spring, ["y"] = Spring, ["z"] = Summer },
+                ["not-chosen"] = new Dictionary<string, DateTime> { ["x"] = Spring }
+            };
+            var days = BadgeOrderRecords.EarlierDays(held, From(Summer, "a", "b"));
+            CollectionAssert.AreEqual(new[] { Spring }, days["a"]);
+            Assert.AreEqual(1, days.Count);
+            Assert.AreEqual(0, BadgeOrderRecords.EarlierDays(held, From(Spring.AddDays(-1), "a")).Count);
+        }
+
+        private static EventComment Comment(string id, string text, int minute) =>
+            new EventComment { id = id, text = text, created_datetime = Summer.AddMinutes(minute), member = new EventCommentMember { id = "leader" } };
+
+        [TestMethod]
+        public void TheLastOrderRecordCarriesTheLeftOutBadgesAndALaterOneReplacesThem()
+        {
+            var held = new Dictionary<string, DateTime> { [Camping3] = Spring, ["Additional awards/First \"Aid\""] = Summer };
+            var first = Comment("1", BadgeStoreReader.AwardText("a", BadgeOrderRecords.LastOrderAwardId, Summer, null, held), 0);
+            var contents = BadgeStoreReader.Resolve(new[] { first }, _ => true);
+            var read = BadgeOrderRecords.Held(contents, new[] { "a", "b" });
+            Assert.AreEqual(1, read.Count);
+            CollectionAssert.AreEquivalent(held.ToList(), read["a"].ToList());
+            Assert.AreEqual(Summer, BadgeOrderRecords.LastOrder(contents, "a"));
+
+            var second = Comment("2", BadgeStoreReader.AwardText("a", BadgeOrderRecords.LastOrderAwardId, Summer.AddDays(7), null), 1);
+            Assert.AreEqual(0, BadgeOrderRecords.Held(BadgeStoreReader.Resolve(new[] { first, second }, _ => true), new[] { "a" }).Count);
+
+            var broken = Comment("3", "{\"v\":1,\"t\":\"award\",\"m\":\"a\",\"a\":\"order_last\",\"d\":\"2026-11-01\",\"h\":{\"x\":\"soon\"}}", 2);
+            Assert.AreEqual(1, BadgeStoreReader.Resolve(new[] { broken }, _ => true).IgnoredUnreadable);
+        }
+
+        [TestMethod]
+        public void MarkingAnOrderAgainTheSameDayIsWrittenWhenWhatWasLeftOutHasChanged()
+        {
+            var held = new Dictionary<string, DateTime> { [Camping3] = Spring };
+            var contents = BadgeStoreReader.Resolve(new[] { Comment("1", BadgeStoreReader.AwardText("a", BadgeOrderRecords.LastOrderAwardId, Summer, null, held), 0) }, _ => true);
+            Assert.IsTrue(BadgeStoreWrites.IsAlreadyRecorded(contents, "a", BadgeOrderRecords.LastOrderAwardId, Summer, null, held));
+            Assert.IsFalse(BadgeStoreWrites.IsAlreadyRecorded(contents, "a", BadgeOrderRecords.LastOrderAwardId, Summer, null));
+            var moved = new Dictionary<string, DateTime> { [Camping3] = Summer };
+            Assert.IsFalse(BadgeStoreWrites.IsAlreadyRecorded(contents, "a", BadgeOrderRecords.LastOrderAwardId, Summer, null, moved));
+        }
+
         [TestMethod]
         public void TheReportCountsCarryTheAwardIdForTheOrder()
         {
