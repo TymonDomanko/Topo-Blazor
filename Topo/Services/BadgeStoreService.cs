@@ -15,7 +15,8 @@ namespace Topo.Services
         // Creates the group's store event. Only call this once the leader has agreed: it adds an event everyone in the group can see.
         Task<BadgeStoreWriteResult> CreateStoreEventAsync(string userId, string userName, string groupId);
         // Records that a member was awarded (and optionally presented) an additional award
-        Task<BadgeStoreWriteResult> RecordAwardAsync(string userId, string groupId, string memberId, string awardId, DateTime awarded, DateTime? presented, Func<string, bool> isTrustedAuthor);
+        Task<BadgeStoreWriteResult> RecordAwardAsync(string userId, string groupId, string memberId, string awardId, DateTime awarded, DateTime? presented, Func<string, bool> isTrustedAuthor,
+            IReadOnlyDictionary<string, DateTime>? held = null);
         // Takes a record back
         Task<BadgeStoreWriteResult> RevokeAsync(string userId, string groupId, string memberId, string awardId, Func<string, bool> isTrustedAuthor);
         // Deletes one comment, for undoing a record the signed-in leader wrote
@@ -115,7 +116,8 @@ namespace Topo.Services
             return Failed("Terrain accepted the store event but it could not be found afterwards. Look for it in your organised events before trying again.");
         }
 
-        public async Task<BadgeStoreWriteResult> RecordAwardAsync(string userId, string groupId, string memberId, string awardId, DateTime awarded, DateTime? presented, Func<string, bool> isTrustedAuthor)
+        public async Task<BadgeStoreWriteResult> RecordAwardAsync(string userId, string groupId, string memberId, string awardId, DateTime awarded, DateTime? presented, Func<string, bool> isTrustedAuthor,
+            IReadOnlyDictionary<string, DateTime>? held = null)
         {
             if (string.IsNullOrWhiteSpace(memberId) || string.IsNullOrWhiteSpace(awardId))
             {
@@ -130,12 +132,12 @@ namespace Topo.Services
             }
 
             var current = await ReadEventsAsync(events, isTrustedAuthor);
-            if (BadgeStoreWrites.IsAlreadyRecorded(current, memberId, awardId, awarded, presented))
+            if (BadgeStoreWrites.IsAlreadyRecorded(current, memberId, awardId, awarded, presented, held))
             {
                 return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.AlreadyRecorded, EventId = storeEvent.id, Message = "The store already says this." };
             }
 
-            return await PostAndConfirmAsync(userId, storeEvent.id, BadgeStoreReader.AwardText(memberId, awardId, awarded, presented));
+            return await PostAndConfirmAsync(userId, storeEvent.id, BadgeStoreReader.AwardText(memberId, awardId, awarded, presented, held));
         }
 
         public async Task<BadgeStoreWriteResult> RevokeAsync(string userId, string groupId, string memberId, string awardId, Func<string, bool> isTrustedAuthor)

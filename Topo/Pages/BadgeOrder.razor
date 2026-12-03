@@ -93,16 +93,30 @@ else if (Status != null && !Status.StoreFound)
                 {
                     <div class="d-flex align-items-center gap-2 gap-sm-3 px-3 py-1 border-top">
                         <div class="line-name flex-grow-1 d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-sm-between gap-1 gap-sm-3">
-                            <div>@line.Name</div>
-                            @if (!line.InShop)
-                            {
-                                <span class="badge bg-warning text-dark text-wrap text-start">Not in the shop, order by hand</span>
-                            }
+                            <div class="@(line.LeftOut ? "text-muted" : "")">
+                                @line.Name
+                                @if (line.HeldSince is { } since)
+                                {
+                                    <div class="small text-muted held-since">Left out before, counted from @since.ToString("dd/MM/yyyy")</div>
+                                }
+                            </div>
+                            <div class="d-flex flex-column flex-sm-row align-items-start align-items-sm-center gap-1 gap-sm-2">
+                                @if (!line.InShop)
+                                {
+                                    <span class="badge bg-warning text-dark text-wrap text-start">Not in the shop, order by hand</span>
+                                }
+                                @if (line.LeftOut)
+                                {
+                                    <span class="badge bg-secondary text-wrap text-start">Left out, kept for later</span>
+                                }
+                                <button type="button" class="btn btn-sm leave-button @(line.LeftOut ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => ToggleLeftOut(line)">@(line.LeftOut ? "Put back" : "Leave out")</button>
+                            </div>
                         </div>
+                        @* the buttons keep their place when a line is left out, so the counts stay in a column *@
                         <div class="d-flex flex-shrink-0 align-items-center gap-1">
-                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button" aria-label="Fewer" @onclick="() => Change(line, -1)">-</button>
-                            <span class="text-center fw-bold" style="min-width: 1.75rem">@line.Count</span>
-                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button" aria-label="More" @onclick="() => Change(line, 1)">+</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button @(line.LeftOut ? "invisible" : "")" aria-label="Fewer" @onclick="() => Change(line, -1)">-</button>
+                            <span class="text-center fw-bold @(line.LeftOut ? "text-muted" : "")" style="min-width: 1.75rem">@line.Count</span>
+                            <button type="button" class="btn btn-outline-secondary btn-sm quantity-button @(line.LeftOut ? "invisible" : "")" aria-label="More" @onclick="() => Change(line, 1)">+</button>
                         </div>
                     </div>
                 }
@@ -110,8 +124,13 @@ else if (Status != null && !Status.StoreFound)
         </div>
 
         <div class="d-flex justify-content-between mb-2" id="summary">
-            <span>@InShopCount @(InShopCount == 1 ? "badge" : "badges") for the cart@(ByHandCount > 0 ? $", {ByHandCount} to order by hand" : "")</span>
+            <span>@InShopCount @(InShopCount == 1 ? "badge" : "badges") for the cart@(ByHandCount > 0 ? $", {ByHandCount} to order by hand" : "")@(LeftOutCount > 0 ? $", {LeftOutCount} left out" : "")</span>
         </div>
+
+        @if (LeftOutCount > 0)
+        {
+            <div class="text-muted small mb-2" id="left-out-note">Badges left out are not in the cart or the copied list. Badges the shop does not sell start out left out, and so does a badge you take the last one off. When you mark this order placed they are kept: the next order lists them left out again, with any awarded since, until you put them back.</div>
+        }
 
         <div class="alert alert-info py-2" id="check-order">
             Topo fills the cart through the Scout Shop's cart link, which is not an official way to order, so the shop could change how it works or leave something out.
@@ -141,7 +160,7 @@ else if (Status != null && !Status.StoreFound)
         {
             <div class="card border-warning mt-3" id="confirm">
                 <div class="card-body">
-                    <p class="mb-2">Record @DateTime.Today.ToString("dd/MM/yyyy") as the day of the last order for @string.Join(", ", LinesUnits.Select(UnitName))? The next order will count badges awarded in each of them from that day. This adds a record for each unit to the group's records event in Terrain.</p>
+                    <p class="mb-2">Record @DateTime.Today.ToString("dd/MM/yyyy") as the day of the last order for @string.Join(", ", LinesUnits.Select(UnitName))? The next order will count badges awarded in each of them from that day. This adds a record for each unit to the group's records event in Terrain.@(LeftOutCount > 0 ? $" The {LeftOutCount} left out {(LeftOutCount == 1 ? "is" : "are")} kept for the next order." : "")</p>
                     <div class="d-grid d-sm-block gap-2">
                         <button type="button" class="btn btn-warning" id="confirm-yes" @onclick="ConfirmPlacedClick" disabled="@Busy">Yes, record it</button>
                         <button type="button" class="btn btn-outline-secondary" id="confirm-cancel" @onclick="CancelPlacedClick" disabled="@Busy">Cancel</button>
