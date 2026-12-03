@@ -15,6 +15,10 @@
     .order-field[b-o8zvjo2fkw] {
         font-size: 1rem;
     }
+
+    .leave-button[b-o8zvjo2fkw] {
+        min-height: 2.5rem;
+    }
 }
 /* /Pages/PatrolPlanner/PatrolPlanner.razor.rz.scp.css */
 .patrol-board[b-2c46t3i2kg] {
