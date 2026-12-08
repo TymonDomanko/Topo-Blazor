@@ -1,3 +1,4 @@
+using Topo.Model.BadgeOrder;
 using Topo.Model.History;
 using Topo.Model.Milestone;
 using Topo.Model.Members;
@@ -13,6 +14,10 @@ namespace Topo.Services
         public bool IsGroup { get; set; }
         public DateTime From { get; set; }
         public DateTime To { get; set; }
+        // A day to count from for a unit, in place of From (a badge order counts each unit from its own last order). From should be the earliest.
+        public Dictionary<string, DateTime> FromByUnit { get; set; } = new Dictionary<string, DateTime>();
+        // Earlier days to also work a unit's figures out from, reading its records once (a badge order's left out badges)
+        public Dictionary<string, List<DateTime>> EarlierDaysByUnit { get; set; } = new Dictionary<string, List<DateTime>>();
         // The calendars to read each unit's events from
         public Dictionary<string, string[]> CalendarIdsByUnit { get; set; } = new Dictionary<string, string[]>();
         // The roster saved by each unit's last report, if there is one
@@ -24,6 +29,8 @@ namespace Topo.Services
         public SectionReportSet Report { get; set; } = new SectionReportSet();
         // Each unit's roster as it is now, to save for the next report
         public Dictionary<string, RosterSnapshot> Rosters { get; set; } = new Dictionary<string, RosterSnapshot>();
+        // A unit's figures from each of the earlier days asked for
+        public List<EarlierFigures> Earlier { get; set; } = new List<EarlierFigures>();
     }
 
     public interface ISectionReportService
@@ -89,12 +96,23 @@ namespace Topo.Services
                 progress?.Invoke($"{unitName}: members");
                 var members = await _membersService.GetMembersAsync(unitId);
 
+                // A unit may be counted from its own day (a badge order), with the same To
+                var unitFrom = request.FromByUnit.TryGetValue(unitId, out var ownFrom) ? ownFrom : request.From;
+                var earlierDays = request.EarlierDaysByUnit.GetValueOrDefault(unitId) ?? new List<DateTime>();
+                // What is read has to reach back to the earliest day the unit's figures are wanted from
+                var readFrom = earlierDays.Append(unitFrom).Min();
+                var unitRequest = request.FromByUnit.Count == 0 && earlierDays.Count == 0 ? request : new SectionReportRequest
+                {
+                    UnitIds = request.UnitIds, IsGroup = request.IsGroup, From = readFrom, To = request.To,
+                    CalendarIdsByUnit = request.CalendarIdsByUnit, PreviousRosters = request.PreviousRosters
+                };
+
                 var input = new SectionReportInput
                 {
                     UnitId = unitId,
                     UnitName = unitName,
                     Section = section,
-                    From = request.From,
+                    From = unitFrom,
                     To = request.To,
                     AsOf = now,
                     CurrentMembers = members,
@@ -125,7 +143,7 @@ namespace Topo.Services
                     var badges = await BadgesOf(unitId, badgesByUnit);
                     cancellationToken.ThrowIfCancellationRequested();
                     foreach (var member in youth)
-                        input.Records[member.id] = await GetRecords(member.id, intros, badges, section, request, records);
+                        input.Records[member.id] = await GetRecords(member.id, intros, badges, section, unitRequest, records);
                 }
 
                 progress?.Invoke($"{unitName}: additional awards");
@@ -144,12 +162,17 @@ namespace Topo.Services
                         input.NextSectionMembers.Add(new NextSectionMember
                         {
                             Person = new RosterPerson { Id = next.id, MemberNumber = next.member_number, Name = $"{next.first_name} {next.last_name}".Trim() },
-                            Records = await GetRecords(next.id, nextIntros!, null, nextSection, request, records)
+                            Records = await GetRecords(next.id, nextIntros!, null, nextSection, unitRequest, records)
                         });
                     }
                 }
 
                 result.Report.Sections.Add(SectionReportBuilder.Build(input));
+                foreach (var day in earlierDays)
+                {
+                    input.From = day;
+                    result.Earlier.Add(new EarlierFigures { UnitId = unitId, From = day, Figures = SectionReportBuilder.Build(input) });
+                }
                 result.Rosters[unitId] = SectionReportBuilder.TakeSnapshot(members, now);
             }
 
