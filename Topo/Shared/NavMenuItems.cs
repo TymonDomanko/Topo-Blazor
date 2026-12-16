@@ -85,7 +85,7 @@ namespace Topo.Shared
                 new("Program Ideas", "programideas", "oi-lightbulb", SubItems: new NavItem[] { new("Proposed Activities", "programideas/proposed", "oi-comment-square") }),
                 new("Program Builder", "programbuilder", "oi-wrench"),
                 new("Sign In Sheet", "signinsheet", "oi-pencil"),
-                new("Attendance", "attendance", "oi-bar-chart"),
+                new("Attendance", "attendance", "oi-circle-check"),
             }),
             new("Group Life", NavAudience.Leader, new NavItem[]
             {
@@ -101,7 +101,7 @@ namespace Topo.Shared
                 new("Additional Awards", "awards", "oi-shield"),
                 new("Personal Progress", "progress/progress", "oi-person"),
                 new("SIA Progress", "siaprogress", "oi-task"),
-                new("Scouting History", "scoutinghistory/member", "oi-person"),
+                new("Scouting History", "scoutinghistory/member", "oi-clock"),
             }),
             new("Settings", NavAudience.SignedIn, new NavItem[]
             {
