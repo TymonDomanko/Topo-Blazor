@@ -75,6 +75,8 @@ namespace Topo.Services
                 ? new List<GroupUnit>()
                 : await _terrainAPIService.GetGroupUnitsAsync(_storageService.GroupId);
             var awardNames = await AdditionalAwardNames.Get(_terrainAPIService);
+            progress?.Invoke("the group's members");
+            var listings = await GetListings(groupUnits);
             // Years of service are not in Terrain's additional awards: they are the records in the group's store (calendar comments)
             progress?.Invoke("Years of service records");
             var yearsOfService = await _yearsOfService.RecordsForReportAsync();
