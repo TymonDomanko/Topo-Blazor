@@ -33,6 +33,8 @@ namespace Topo.Services
         public SectionReportSet Report { get; set; } = new SectionReportSet();
         // Each unit's roster as it is now, to save for the next report
         public Dictionary<string, RosterSnapshot> Rosters { get; set; } = new Dictionary<string, RosterSnapshot>();
+        // What each unit's report was built from, to build it again when a leader's status is changed
+        public Dictionary<string, SectionReportInput> Inputs { get; set; } = new Dictionary<string, SectionReportInput>();
         // A unit's figures from each of the earlier days asked for
         public List<EarlierFigures> Earlier { get; set; } = new List<EarlierFigures>();
     }
@@ -182,7 +184,9 @@ namespace Topo.Services
                     input.From = day;
                     result.Earlier.Add(new EarlierFigures { UnitId = unitId, From = day, Figures = SectionReportBuilder.Build(input) });
                 }
-                result.Rosters[unitId] = SectionReportBuilder.TakeSnapshot(members, now);
+                // the input is kept to build the report again, so it goes back to the unit's own day
+                input.From = unitFrom;
+                result.Rosters[unitId] = SectionReportBuilder.TakeSnapshot(SectionReportBuilder.WithoutNotLeaders(members, input.NotLeaders), now);
             }
 
             return result;
