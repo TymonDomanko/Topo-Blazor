@@ -6,7 +6,7 @@ namespace Topo.Services
 {
     public interface IHistoryService
     {
-        public Task<ScoutingHistoryModel> GetScoutingHistory(string memberId, string memberName, string currentRole);
+        public Task<ScoutingHistoryModel> GetScoutingHistory(string memberId, string memberName, string currentRole, Action<string>? progress = null);
     }
 
     public class HistoryService : IHistoryService
@@ -20,7 +20,7 @@ namespace Topo.Services
             _terrainAPIService = terrainAPIService;
         }
 
-        public async Task<ScoutingHistoryModel> GetScoutingHistory(string memberId, string memberName, string currentRole)
+        public async Task<ScoutingHistoryModel> GetScoutingHistory(string memberId, string memberName, string currentRole, Action<string>? progress = null)
         {
             var input = new ScoutingHistoryInput
             {
@@ -30,6 +30,7 @@ namespace Topo.Services
                 CurrentSection = SafeSection()
             };
 
+            progress?.Invoke($"{memberName}: reading records");
             // None of these depends on another, and none needs the member's profile taken on, so they are all asked for at
             // once instead of one after another.
             var milestones = _terrainAPIService.GetMilestoneResultsForMember(memberId);
@@ -52,6 +53,7 @@ namespace Topo.Services
             input.UnitNames = unitNames.Result;
             input.AwardNames = awardNames.Result;
             // the logbook needs the member's profile taken on, so it comes after
+            progress?.Invoke($"{memberName}: logbook");
             input.Logbook = await GetLogbook(memberId);
 
             return ScoutingHistoryBuilder.Build(input);
