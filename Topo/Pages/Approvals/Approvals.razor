@@ -4,6 +4,8 @@
 
 <PageTitle>Topo / Approvals</PageTitle>
 
+<ApprovalsSubNav />
+
 <EditForm Model="@model">
 
     <div class="mt-3 mb-3 row">
@@ -63,10 +65,6 @@
             <InputCheckbox id="showRejected" class="form-check-input"
                            @bind-Value="model.ShowRejected" @bind-Value:after="ApplyFilters" />
         </div>
-    </div>
-
-    <div class="mb-3">
-        <a href="approvals/pending" class="btn btn-outline-primary">Pending Approvals</a>
     </div>
 
     <PageStatus Loading="Loading" Progress="@Progress" Error="@ErrorMessage" />
