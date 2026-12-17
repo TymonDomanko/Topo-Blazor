@@ -33,6 +33,9 @@ namespace Topo.Services
         public Task PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel);
         public Task<GetEventsResultModel?> GetEventsAsync(string userId, DateTime fromDate, DateTime toDate);
         public Task<GetEventResultModel?> GetEventAsync(string eventId);
+        // Records additional awards (Camper, Walkabout and so on) in Terrain, the way its Record Achievements page does. Each item is a member, an award id
+        // and the day awarded. Terrain adds a record each time and cannot be asked to remove one, so the caller checks for existing records first.
+        public Task<TerrainCallResult> RecordAdditionalAwardsAsync(string unitId, IEnumerable<(string memberId, string awardId, DateTime awarded)> items);
         public Task<List<ProposedActivityModel>?> GetProposedActivitiesAsync(string unitId);
         // Adds an activity to the unit's calendar; what Terrain answered, as it did not need to be understood
         public Task<ProgramWriteResult> CreateUnitEventAsync(string unitId, object body);
@@ -260,6 +263,23 @@ namespace Topo.Services
             var getEventsResultModel = DeserializeObject<GetEventsResultModel>(result);
 
             return getEventsResultModel;
+        }
+
+        // The comments on an event, newest first. Topo keeps its badge records as comments on one event (see Model/BadgeStore).
+        public async Task<TerrainCallResult> RecordAdditionalAwardsAsync(string unitId, IEnumerable<(string memberId, string awardId, DateTime awarded)> items)
+        {
+            await RefreshTokenAsync();
+            var body = JsonConvert.SerializeObject(new
+            {
+                items = items.Select(i => new
+                {
+                    member_id = i.memberId,
+                    achievement_type = "additional_award",
+                    achievement_meta = new { additional_award_id = i.awardId },
+                    date_awarded = i.awarded.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                })
+            });
+            return await SendWriteRequest(HttpMethod.Put, $"{achievementsAddress}units/{unitId}/achievements?type=additional_award", body);
         }
 
         public async Task<GetEventResultModel?> GetEventAsync(string eventId)
@@ -818,6 +838,31 @@ namespace Topo.Services
             var getPeakAwardResultsModel = DeserializeObject<GetPeakAwardsResultsModel>(result);
 
             return getPeakAwardResultsModel ?? new GetPeakAwardsResultsModel();
+        }
+
+        // A call that changes Terrain, sent as JSON, that reports what came back instead of only the body. A rejection from the
+        // events host can carry no CORS header, so the browser reports it as no reply at all; that comes back as status 0.
+        private async Task<TerrainCallResult> SendWriteRequest(HttpMethod httpMethod, string requestUri, string jsonBody)
+        {
+            var httpRequest = new HttpRequestMessage(httpMethod, requestUri);
+            if (!string.IsNullOrEmpty(jsonBody))
+            {
+                httpRequest.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+            }
+            httpRequest.Headers.Add("authorization", _storageService?.AuthenticationResult?.IdToken);
+            httpRequest.Headers.Add("accept", "application/json, text/plain, */*");
+            try
+            {
+                var response = await _httpClient.SendAsync(httpRequest);
+                var body = await response.Content.ReadAsStringAsync();
+                _logger.LogInformation($"Version: {_storageService.Version}; Request: {httpMethod} {requestUri}; StatusCode: {(int)response.StatusCode}");
+                return new TerrainCallResult { Success = response.IsSuccessStatusCode, StatusCode = (int)response.StatusCode, Body = body };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInformation($"Version: {_storageService.Version}; Request: {httpMethod} {requestUri}; Exception: {ex.Message}");
+                return new TerrainCallResult { Success = false, StatusCode = 0, Body = ex.Message };
+            }
         }
 
         private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "")

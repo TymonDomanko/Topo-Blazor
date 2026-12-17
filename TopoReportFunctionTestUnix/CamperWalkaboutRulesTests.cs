@@ -213,6 +213,161 @@ namespace TopoReportFunctionTest
             CollectionAssert.AreEqual(new[] { "m2", "m1" }, AwardCheckRows.Pending(new[] { b, a }, Tiers, new HashSet<string>()).Select(r => r.MemberId).ToArray());
         }
 
+        [TestMethod]
+        public void LevelsBelowOneTerrainHoldsAreRecordedOnTheNearestHigherLevelsDay()
+        {
+            var dates = new Dictionary<string, DateTime>
+            {
+                ["m1|camper_award_50"] = new DateTime(2026, 4, 3), ["m1|camper_award_10"] = new DateTime(2024, 1, 6),
+                ["m1|walkabout_100"] = new DateTime(2026, 2, 21), ["m1|walkabout_50"] = new DateTime(2025, 6, 9)
+            };
+            var lower = AwardCheckRows.LowerLevels(Tiers, dates, new[] { "m1" });
+            // camper 25 is below 50 (held) and not held; walkabout 10 is below 50 and 100 and not held, and takes the day of 50, the nearest above it
+            CollectionAssert.AreEquivalent(new[] { "camper_award_25", "walkabout_10" }, lower.Select(l => l.tier.Id).ToArray());
+            Assert.AreEqual(new DateTime(2026, 4, 3), lower.Single(l => l.tier.Id == "camper_award_25").day);
+            Assert.AreEqual(new DateTime(2025, 6, 9), lower.Single(l => l.tier.Id == "walkabout_10").day);
+        }
+
+        [TestMethod]
+        public void ALowerLevelTakesTheDayTheLogbookSaysItWasEarnedButNeverLaterThanTheHigherLevel()
+        {
+            var dates = new Dictionary<string, DateTime> { ["m1|camper_award_50"] = new DateTime(2026, 4, 3) };
+            var earned = new Dictionary<string, DateTime>
+            {
+                ["m1|camper_award_10"] = new DateTime(2024, 2, 11),
+                // after the higher level: the higher level's day is used instead
+                ["m1|camper_award_25"] = new DateTime(2026, 6, 1)
+            };
+            var lower = AwardCheckRows.LowerLevels(Tiers, dates, new[] { "m1" }, earned);
+            Assert.AreEqual(new DateTime(2024, 2, 11), lower.Single(l => l.tier.Id == "camper_award_10").day);
+            Assert.AreEqual(new DateTime(2026, 4, 3), lower.Single(l => l.tier.Id == "camper_award_25").day);
+        }
+
+        [TestMethod]
+        public void ALowerLevelWithNoLogbookDayTakesTheHigherLevelsDay()
+        {
+            var dates = new Dictionary<string, DateTime> { ["m1|camper_award_50"] = new DateTime(2026, 4, 3) };
+            var lower = AwardCheckRows.LowerLevels(Tiers, dates, new[] { "m1" }, new Dictionary<string, DateTime> { ["m2|camper_award_10"] = new DateTime(2020, 1, 1) });
+            Assert.IsTrue(lower.All(l => l.day == new DateTime(2026, 4, 3)));
+        }
+
+        [TestMethod]
+        public void NothingIsRecordedBelowTheHighestLevelAMemberHasNorAboveIt()
+        {
+            var dates = new Dictionary<string, DateTime> { ["m1|camper_award_25"] = new DateTime(2026, 4, 3), ["m1|camper_award_10"] = new DateTime(2026, 1, 1) };
+            Assert.AreEqual(0, AwardCheckRows.LowerLevels(Tiers, dates, new[] { "m1" }).Count);
+            Assert.AreEqual(0, AwardCheckRows.LowerLevels(Tiers, new Dictionary<string, DateTime>(), new[] { "m1" }).Count);
+        }
+
+        [TestMethod]
+        public void OnlyTheMembersAskedForAreLookedAtAndAKindIsNotMixedWithTheOther()
+        {
+            var dates = new Dictionary<string, DateTime> { ["m1|walkabout_100"] = new DateTime(2026, 2, 21), ["m2|camper_award_50"] = new DateTime(2026, 4, 3) };
+            var lower = AwardCheckRows.LowerLevels(Tiers, dates, new[] { "m1" });
+            CollectionAssert.AreEquivalent(new[] { "walkabout_10", "walkabout_50" }, lower.Select(l => l.tier.Id).ToArray());
+            Assert.IsTrue(lower.All(l => l.memberId == "m1"));
+        }
+
+        [TestMethod]
+        public void PresentingTheHighestCoversTheLowerOnesOfTheSameMember()
+        {
+            var rows = AwardCheckRows.Pending(new[]
+            {
+                Missing("m1", "camper_award_10", "Camper Award - 10 Nights"), Missing("m1", "camper_award_25", "Camper Award - 25 Nights"),
+                Missing("m2", "camper_award_10", "Camper Award - 10 Nights")
+            }, Tiers, new HashSet<string>());
+            var covered = AwardCheckRows.CoveredBy(rows.Single(r => r.MemberId == "m1" && r.AwardId == "camper_award_25"), rows);
+            CollectionAssert.AreEqual(new[] { "camper_award_10" }, covered.Select(r => r.AwardId).ToArray());
+            Assert.AreEqual(0, AwardCheckRows.CoveredBy(rows.Single(r => r.MemberId == "m2"), rows).Count);
+        }
+    }
+}
+
+namespace TopoReportFunctionTest
+{
+    using Topo.Model.Approvals;
+
+    [TestClass]
+    public class AwardListWithCamperAndWalkaboutTests
+    {
+        private static AwardRequest Pending(string id, string member, string name, string achievement, string submitted) => new AwardRequest
+        {
+            CanAward = true,
+            Item = new PendingApprovalItem { SubmissionId = id, MemberId = member, MemberName = name, AchievementName = achievement, SubmissionType = "award", SubmissionDate = DateTime.Parse(submitted) }
+        };
+
+        private static AwardRequestList Pending() => new AwardRequestList
+        {
+            People =
+            {
+                new AwardPerson { MemberId = "m2", Name = "Bea Brown", SortName = "Brown Bea", Awards = { Pending("s1", "m2", "Bea Brown", "OAS Camping 2", "2026-10-01"), Pending("s2", "m2", "Bea Brown", "Milestone 2", "2026-10-02") } },
+                new AwardPerson { MemberId = "m4", Name = "Dan Dunn", SortName = "Dunn Dan", Awards = { Pending("s3", "m4", "Dan Dunn", "OAS Cycling 1", "2026-10-03") } }
+            },
+            Hidden = { "hidden-1" }
+        };
+
+        private static AwardRow Flagged(string member, string name, string sort, string awardId, string awardName, string earned, AwardRowStatus status = AwardRowStatus.ToBePresented) => new AwardRow
+        {
+            MemberId = member, MemberName = name, SortName = sort, AwardId = awardId, AwardName = awardName, Earned = DateTime.Parse(earned), Status = status
+        };
+
+        [TestMethod]
+        public void WithNothingFlaggedTheListIsReturnedAsItWas()
+        {
+            var list = Pending();
+            Assert.AreSame(list, list.WithAdditionalAwards(new[] { Flagged("m2", "Bea Brown", "Brown Bea", "camper_award_10", "Camper Award - 10 Nights", "2026-05-04", AwardRowStatus.NotHighest) }));
+            Assert.AreSame(list, list.WithAdditionalAwards(Array.Empty<AwardRow>()));
+        }
+
+        [TestMethod]
+        public void AFlaggedAwardJoinsTheSamePersonsOtherAwardsInAlphabeticalOrder()
+        {
+            var merged = Pending().WithAdditionalAwards(new[] { Flagged("m2", "Bea Brown", "Brown Bea", "camper_award_10", "Camper Award - 10 Nights", "2026-05-04") });
+            var bea = merged.People.Single(p => p.MemberId == "m2");
+            CollectionAssert.AreEqual(new[] { "Camper Award - 10 Nights", "Milestone 2", "OAS Camping 2" }, bea.Awards.Select(a => a.Item.AchievementName).ToArray());
+            var camper = bea.Awards[0];
+            Assert.IsTrue(camper.IsTopoAward);
+            Assert.IsTrue(camper.CanAward);
+            Assert.AreEqual("topo:m2|camper_award_10", camper.Item.SubmissionId);
+            Assert.AreEqual(new DateTime(2026, 5, 4), camper.Item.SubmissionDate);
+            Assert.IsFalse(bea.Awards[1].IsTopoAward);
+        }
+
+        [TestMethod]
+        public void SomeoneWithOnlyFlaggedAwardsIsAddedInTheirPlaceByLastName()
+        {
+            var merged = Pending().WithAdditionalAwards(new[] { Flagged("m3", "Cal Clark", "Clark Cal", "walkabout_10", "Walkabout Award - 10km", "2026-02-16"), Flagged("m1", "Al Adams", "Adams Al", "walkabout_10", "Walkabout Award - 10km", "2026-02-16") });
+            CollectionAssert.AreEqual(new[] { "Al Adams", "Bea Brown", "Cal Clark", "Dan Dunn" }, merged.People.Select(p => p.Name).ToArray());
+            Assert.AreEqual(5, merged.Total);
+        }
+
+        [TestMethod]
+        public void TheHiddenRequestsAreKept()
+        {
+            var merged = Pending().WithAdditionalAwards(new[] { Flagged("m1", "Al Adams", "Adams Al", "walkabout_10", "Walkabout Award - 10km", "2026-02-16") });
+            Assert.IsTrue(merged.Hidden.Contains("hidden-1"));
+        }
+
+        [TestMethod]
+        public void TheOriginalListIsNotChanged()
+        {
+            var list = Pending();
+            list.WithAdditionalAwards(new[] { Flagged("m2", "Bea Brown", "Brown Bea", "camper_award_10", "Camper Award - 10 Nights", "2026-05-04") });
+            Assert.AreEqual(3, list.Total);
+        }
+
+        [TestMethod]
+        public void FlaggedAwardsCanBeTickedAndAwardedLikeTheOthers()
+        {
+            var merged = Pending().WithAdditionalAwards(new[] { Flagged("m2", "Bea Brown", "Brown Bea", "camper_award_10", "Camper Award - 10 Nights", "2026-05-04") });
+            var selection = new AwardSelection(merged);
+            selection.SelectAll();
+            Assert.AreEqual(4, selection.Count);
+            Assert.AreEqual(1, selection.SelectedAwards().Count(a => a.IsTopoAward));
+            selection.Clear();
+            selection.Toggle("topo:m2|camper_award_10");
+            Assert.AreEqual(1, selection.Count);
+        }
     }
 }
 
@@ -644,6 +799,34 @@ namespace TopoReportFunctionTest
             Assert.AreNotEqual(red, sheet.Range[First("B Walkabout 10"), 2].CellStyle.Color.ToArgb(), "a level that is not the highest is not handed over");
             Assert.AreNotEqual(red, sheet.Range[First("D OAS Camping 2"), 2].CellStyle.Color.ToArgb());
             workbook.Close();
+        }
+    }
+}
+
+namespace TopoReportFunctionTest
+{
+    [TestClass]
+    public class AdditionalAwardCountsOrderTests
+    {
+        [TestMethod]
+        public void CamperAndWalkaboutAwardsGoFromTheFewestNightsAndShortestDistanceUp()
+        {
+            var counts = new Dictionary<string, int>
+            {
+                ["Walkabout Award - 100km"] = 1, ["Walkabout Award - 10km"] = 4, ["Walkabout Award - 50km"] = 2, ["Walkabout Award - 200km"] = 1,
+                ["Camper Award - 25 Nights"] = 3, ["Camper Award - 10 Nights"] = 5, ["Camper Award - 75 Nights"] = 1, ["First Aid"] = 6, ["SES"] = 1
+            };
+            var ids = new Dictionary<string, string>
+            {
+                ["Walkabout Award - 100km"] = "walkabout_100", ["Walkabout Award - 10km"] = "walkabout_10", ["Walkabout Award - 50km"] = "walkabout_50", ["Walkabout Award - 200km"] = "walkabout_200",
+                ["Camper Award - 25 Nights"] = "camper_award_25", ["Camper Award - 10 Nights"] = "camper_award_10", ["Camper Award - 75 Nights"] = "camper_award_75", ["First Aid"] = "first_aid", ["SES"] = "ses"
+            };
+            var names = Topo.Model.UnitReport.AdditionalAwardCounts.Sorted(counts, ids).Select(c => c.Name).ToArray();
+            CollectionAssert.AreEqual(new[]
+            {
+                "Camper Award - 10 Nights", "Camper Award - 25 Nights", "Camper Award - 75 Nights", "First Aid", "SES",
+                "Walkabout Award - 10km", "Walkabout Award - 50km", "Walkabout Award - 100km", "Walkabout Award - 200km"
+            }, names);
         }
     }
 }

@@ -10,10 +10,21 @@ namespace Topo.Services
         // Levels to hand over, and levels earned that a higher one covers, as of this scan
         public int ToBePresented { get; set; }
         public int NotHighest { get; set; }
+        // Lower levels written to Terrain because a higher level of the same kind is already recorded there
+        public int LowerLevelsRecorded { get; set; }
+        public List<string> Failures { get; set; } = new List<string>();
         // The background run was stopped because a page needed Terrain; it will try again later
         public bool Stopped { get; set; }
         // Members whose logbook could not be read, so nothing is said about them
         public List<string> MembersNotRead { get; set; } = new List<string>();
+    }
+
+    public class AwardWriteSummary
+    {
+        // Levels written to Terrain, and levels Terrain already had a record of (left alone)
+        public int Done { get; set; }
+        public int Skipped { get; set; }
+        public List<string> Failures { get; set; } = new List<string>();
     }
 
     // What the last logbook check found, kept between visits
@@ -26,8 +37,9 @@ namespace Topo.Services
     public interface IAdditionalAwardCheckService
     {
         // Reads each Scout's logbook in the units (one profile at a time) and works out which Camper and Walkabout awards they have earned that
-        // Terrain has no record of, with the day each was earned. It only reads; nothing is written to Terrain. A Scout in more than one unit
-        // is checked once.
+        // Terrain has no record of, with the day each was earned. The one thing it writes is the lower levels of a kind when a higher level is
+        // already recorded in Terrain (those were awarded too), dated the day the logbook says it was earned but never later than that higher
+        // level (that level's day when the logbook cannot say). A Scout in more than one unit is checked once.
         // With pacing (the background run) it waits for a gap before each Scout and stops at once if a page needs Terrain.
         Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null);
         // What to hand over for the unit's Scouts: the last scan's findings, against Terrain's records as they are now (so one that has been
@@ -35,10 +47,13 @@ namespace Topo.Services
         Task<List<AwardRow>> PendingAsync(string unitId);
         // The additional awards (Camper, Walkabout and the rest) Terrain holds a record of for the unit's members, for the "Has been presented" list
         Task<List<RecordedAward>> RecordedAsync(string unitId);
+        // Records the awards in Terrain as awarded on a day, and the lower levels each covers. Terrain cannot remove a record, so a level it
+        // already has a record of is skipped, and the caller has already confirmed.
+        Task<AwardWriteSummary> PresentAsync(IEnumerable<AwardRow> rows, DateTime presented);
     }
 
     // The Camper and Walkabout awards: Terrain counts the nights and km but never records the award, so Topo works out from the logbook
-    // when each was earned, and lists it as to be presented. Awards Terrain already holds are listed as presented.
+    // when each was earned, lists it as to be presented, and records it in Terrain when a leader presents it.
     public class AdditionalAwardCheckService : IAdditionalAwardCheckService
     {
         private readonly StorageService _storageService;
@@ -82,6 +97,7 @@ namespace Topo.Services
             var youth = new List<MemberListModel>();
             var unitOf = new Dictionary<string, (string id, string name)>();
             var terrainRecords = new HashSet<string>();
+            var recordDates = new Dictionary<string, Dictionary<string, DateTime>>();
             foreach (var unitId in unitIds)
             {
                 var unitName = _storageService.Units.TryGetValue(unitId, out var name) ? name : "";
@@ -91,7 +107,52 @@ namespace Topo.Services
                         youth.Add(member);
                     }
                 progress?.Invoke($"Terrain's award records for {unitName}");
-                terrainRecords.UnionWith(RecordDays((await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results).Keys);
+                recordDates[unitId] = RecordDays((await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results);
+                terrainRecords.UnionWith(recordDates[unitId].Keys);
+            }
+
+            // A higher badge being awarded means the lower ones were too, so record them before looking at what is left. Each is dated the day the
+            // logbook says it was earned, but never later than the higher level; with no logbook day it takes the higher level's day.
+            foreach (var unitId in unitIds)
+            {
+                var scouts = youth.Where(m => unitOf[m.id].id == unitId).Select(m => m.id).ToList();
+                var lowerLevels = AwardCheckRows.LowerLevels(tiers, recordDates[unitId], scouts);
+                if (lowerLevels.Count == 0)
+                {
+                    continue;
+                }
+                progress?.Invoke($"Recording lower levels for {unitOf.Values.First(u => u.id == unitId).name}");
+                try
+                {
+                    var earned = await EarnedDaysAsync(lowerLevels, tiers, youth, progress, pacing);
+                    if (pacing != null)
+                    {
+                        await pacing.WaitForGapAsync();
+                    }
+                    // Read again just before writing: Terrain adds a record every time, so only what is still missing now is written
+                    var fresh = RecordDays((await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results);
+                    var items = AwardCheckRows.LowerLevels(tiers, fresh, scouts, earned).Select(l => (l.memberId, l.tier.Id, l.day)).ToList();
+                    if (items.Count == 0)
+                    {
+                        continue;
+                    }
+                    var written = await _terrainAPIService.RecordAdditionalAwardsAsync(unitId, items);
+                    if (written.Success)
+                    {
+                        result.LowerLevelsRecorded += items.Count;
+                        foreach (var item in items)
+                            terrainRecords.Add(item.memberId + "|" + item.Id);
+                    }
+                    else
+                    {
+                        result.Failures.Add($"{unitOf.Values.First(u => u.id == unitId).name}: Terrain did not record the lower levels (status {written.StatusCode}). {Trim(written.Body)}".Trim());
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    result.Stopped = true;
+                    return result;
+                }
             }
 
             // One profile at a time: Terrain keeps only one taken on, and a Scout's logbook can only be read with theirs. In the background
@@ -264,6 +325,48 @@ namespace Topo.Services
                 return (await _terrainAPIService.GetAdditionalAwardSpecifications()).AwardDescriptions.GroupBy(a => a.id).ToDictionary(g => g.Key, g => g.First().title);
             }
             return specifications.GroupBy(a => a.id).ToDictionary(g => g.Key, g => g.First().name);
+        }
+
+        public async Task<AwardWriteSummary> PresentAsync(IEnumerable<AwardRow> rows, DateTime presented)
+        {
+            var summary = new AwardWriteSummary();
+            var tiers = await TiersAsync();
+            foreach (var unit in rows.GroupBy(r => r.UnitId))
+            {
+                // Read fresh just before writing: Terrain adds a record every time, so anything it already has is left alone
+                var records = await TerrainRecordsAsync(unit.Key);
+                var pending = AwardCheckRows.Pending((await LoadCacheAsync()).Missing.Where(m => m.UnitId == unit.Key), tiers, records);
+                var items = new List<(string memberId, string awardId, DateTime awarded)>();
+                var written = new List<AwardRow>();
+                foreach (var row in unit)
+                    // The levels this one covers were not the badge handed over, so they are recorded the same day
+                    foreach (var level in new[] { row }.Concat(AwardCheckRows.CoveredBy(row, pending)))
+                    {
+                        if (records.Contains(level.Key) || items.Any(i => i.memberId == level.MemberId && i.awardId == level.AwardId))
+                        {
+                            summary.Skipped++;
+                            continue;
+                        }
+                        items.Add((level.MemberId, level.AwardId, presented.Date));
+                        written.Add(level);
+                    }
+                if (items.Count == 0)
+                {
+                    continue;
+                }
+                var result = await _terrainAPIService.RecordAdditionalAwardsAsync(unit.Key, items);
+                if (!result.Success)
+                {
+                    summary.Failures.Add($"{(_storageService.Units.TryGetValue(unit.Key, out var unitName) ? unitName : "The unit")}: Terrain did not record them (status {result.StatusCode}). {Trim(result.Body)}".Trim());
+                    continue;
+                }
+                summary.Done += items.Count;
+                // They are in Terrain now, so no longer found by the last scan
+                var cache = await LoadCacheAsync();
+                cache.Missing.RemoveAll(m => written.Any(w => w.Key == m.MemberId + "|" + m.AwardId));
+                await _localStorage.SetItemAsync(CacheKey, cache);
+            }
+            return summary;
         }
 
         // Terrain's records as member|award -> the day awarded (the earliest, if Terrain holds more than one)

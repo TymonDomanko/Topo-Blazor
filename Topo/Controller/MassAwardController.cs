@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Syncfusion.Blazor.Calendars;
+using Topo.Model.AdditionalAwards;
 using Topo.Model.Approvals;
 using Topo.Services;
 
@@ -15,6 +16,9 @@ namespace Topo.Controller
 
         [Inject]
         public IProgramService _programService { get; set; } = default!;
+
+        [Inject]
+        public IAdditionalAwardCheckService _additionalAwards { get; set; } = default!;
 
         [Inject]
         public NavigationManager NavigationManager { get; set; } = default!;
@@ -58,6 +62,10 @@ namespace Topo.Controller
         public int AttendedCount => _attended?.Count ?? 0;
         public bool IsLoading;
         public string? LoadError;
+        // The Camper and Walkabout awards to hand over are listed with the pending awards, as one more badge. They have no award request in
+        // Terrain, so awarding one records it in Terrain's additional awards instead. By the id they are listed under.
+        private Dictionary<string, AwardRow> _topoAwards = new();
+        public string? TopoNote;
 
         protected override async Task OnInitializedAsync()
         {
@@ -102,7 +110,7 @@ namespace Topo.Controller
             LoadError = null;
             try
             {
-                var awards = await _approvalsService.GetAwardRequests(unitId);
+                var awards = await WithTopoAwardsAsync(unitId, await _approvalsService.GetAwardRequests(unitId));
                 // The leader picked another unit while this was loading; that unit's own read decides what is shown
                 if (unitId != UnitId)
                 {
@@ -348,7 +356,7 @@ namespace Topo.Controller
             try
             {
                 var result = await AwardBatch.RunAsync(selected, date, Today,
-                    (submissionId, action) => _approvalsService.PerformAction(submissionId, action),
+                    (submissionId, action) => SendAsync(submissionId, action),
                     (tried, total) =>
                     {
                         AwardsTried = tried;
@@ -374,7 +382,7 @@ namespace Topo.Controller
         {
             try
             {
-                var awards = await _approvalsService.GetAwardRequests(unitId);
+                var awards = await WithTopoAwardsAsync(unitId, await _approvalsService.GetAwardRequests(unitId));
                 if (unitId != UnitId)
                 {
                     return;
@@ -391,6 +399,45 @@ namespace Topo.Controller
             {
                 AwardMessage = "The awards were sent, but Terrain's pending list could not be read again. Use Read Terrain again to check.";
             }
+        }
+
+        // Adds the Camper and Walkabout awards to hand over to the pending awards. If they cannot be worked out the pending awards are still
+        // shown, with a note.
+        private async Task<AwardRequestList> WithTopoAwardsAsync(string unitId, AwardRequestList awards)
+        {
+            TopoNote = null;
+            _topoAwards = new Dictionary<string, AwardRow>();
+            try
+            {
+                var rows = (await _additionalAwards.PendingAsync(unitId)).Where(r => r.Status == AwardRowStatus.ToBePresented).ToList();
+                _topoAwards = rows.ToDictionary(r => PendingApprovalItem.TopoIdPrefix + r.Key);
+                return awards.WithAdditionalAwards(rows);
+            }
+            catch (Exception)
+            {
+                TopoNote = "The Camper and Walkabout awards could not be worked out, so they are not listed.";
+                return awards;
+            }
+        }
+
+        // One award: a Terrain award request goes to Terrain's approvals, a Camper or Walkabout Award is recorded in Terrain's additional
+        // awards (with the lower levels it covers, on the same day). Returns null when it worked, otherwise what went wrong.
+        private async Task<string?> SendAsync(string submissionId, ApprovalAction action)
+        {
+            if (!submissionId.StartsWith(PendingApprovalItem.TopoIdPrefix, StringComparison.Ordinal))
+            {
+                return await _approvalsService.PerformAction(submissionId, action);
+            }
+            if (!_topoAwards.TryGetValue(submissionId, out var row))
+            {
+                return "That award is no longer on the list to hand over.";
+            }
+            var written = await _additionalAwards.PresentAsync(new[] { row }, action.DateAwarded!.Value);
+            if (written.Failures.Count == 0 && written.Done + written.Skipped > 0)
+            {
+                return null;
+            }
+            return written.Failures.FirstOrDefault() ?? "It was not recorded.";
         }
     }
 }
