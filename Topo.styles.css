@@ -1304,6 +1304,58 @@
         line-height: 1;
         transform: translate(0, 0.02em);
     }
+/* /Shared/LeaderStatusToggle.razor.rz.scp.css */
+/* The same pill as the one for why a youth left: dashed while unknown, then filled */
+.pill[b-fns61msqrp] {
+    display: inline-block;
+    cursor: pointer;
+    user-select: none;
+    font-weight: bold;
+    font-size: 0.7rem;
+    line-height: 1.3rem;
+    height: 1.4rem;
+    min-width: 6.5rem;
+    text-align: center;
+    padding: 0 0.6rem;
+    border-radius: 999px;
+    border: 1px dashed #c6c6c6;
+    color: #6c757d;
+    white-space: nowrap;
+}
+
+.pill.left-scouting[b-fns61msqrp],
+.pill.moved-group[b-fns61msqrp],
+.pill.moved-section[b-fns61msqrp],
+.pill.moved-role[b-fns61msqrp],
+.pill.guest-leader[b-fns61msqrp] {
+    border-style: solid;
+    color: #fff;
+}
+
+.pill.left-scouting[b-fns61msqrp] {
+    background-color: #9ca3af;
+    border-color: #9ca3af;
+}
+
+.pill.moved-group[b-fns61msqrp] {
+    background-color: #f59e0b;
+    border-color: #f59e0b;
+}
+
+.pill.moved-section[b-fns61msqrp] {
+    background-color: #10b981;
+    border-color: #10b981;
+}
+
+.pill.moved-role[b-fns61msqrp] {
+    background-color: #0ea5e9;
+    border-color: #0ea5e9;
+}
+
+.pill.guest-leader[b-fns61msqrp] {
+    background-color: #6366f1;
+    border-color: #6366f1;
+}
 /* /Shared/LoadingFigures.razor.rz.scp.css */
 /* Colours are the gumtree artwork's own: navy ground, teal figures */
 .loading[b-juj00sz23y] {
