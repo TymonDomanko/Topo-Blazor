@@ -241,8 +241,13 @@ namespace Topo.Model.SectionReport
                 {
                     leader.Name = string.Empty;
                 }
+                foreach (var leader in unit.OutsideLeaders)
+                {
+                    leader.Key = string.Empty;
+                    leader.Name = string.Empty;
+                    leader.Source = string.Empty;
+                }
                 unit.NewLeaders.Clear();
-                unit.DepartedLeaders.Clear();
             }
         }
         public List<SectionReportModel> Sections { get; set; } = new List<SectionReportModel>();

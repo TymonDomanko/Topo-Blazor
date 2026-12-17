@@ -48,7 +48,7 @@ namespace TopoReportFunctionTest
             unit.Leaders.Add(new LeaderEntry { Name = "A Leader", MemberNumber = "456" });
             unit.YouthHelpers.Add(new LeaderEntry { Name = "A Helper" });
             unit.NewLeaders.Add("New Leader");
-            unit.DepartedLeaders.Add("Old Leader");
+            unit.OutsideLeaders.Add(new OutsideLeader { Key = "789", Name = "Old Leader", Source = "In Cub Unit", Status = OutsideLeaderStatus.LeftScouting });
             var report = new SectionReportSet { Sections = { unit } };
 
             report.LeaveOutMembers();
@@ -58,7 +58,7 @@ namespace TopoReportFunctionTest
             Assert.IsTrue(unit.Departed.All(d => d.Name == "" && d.Id == "" && d.MemberNumber == "" && d.Source == ""));
             Assert.IsTrue(unit.Leaders.Concat(unit.YouthHelpers).All(l => l.Name == ""));
             Assert.AreEqual(0, unit.NewLeaders.Count);
-            Assert.AreEqual(0, unit.DepartedLeaders.Count);
+            Assert.IsTrue(unit.OutsideLeaders.All(l => l.Name == "" && l.Key == "" && l.Source == ""));
             // the counts are kept, only hidden
             Assert.AreEqual(1, unit.NewOffTheStreet);
             Assert.AreEqual(1, unit.MovedUp);
