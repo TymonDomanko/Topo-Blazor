@@ -97,8 +97,6 @@ namespace Topo.Services
             var peakAwardByMember = peakAwardRead.Result.results.ToLookup(r => r.member_id);
 
             var wallchartItems = new List<WallchartItemModel>();
-            // the Reading line names each Scout the short way, as the reports do
-            var shortNames = SignInSheetLayout.GetDisplayNames(youth, false);
             var names = await _membersService.GetDisplayNamesAsync(selectedUnitId);
             foreach (var member in youth)
             {
