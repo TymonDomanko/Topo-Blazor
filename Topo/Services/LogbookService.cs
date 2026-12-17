@@ -63,10 +63,12 @@ namespace Topo.Services
             var getMemberLogbookSummary = await _terrainAPIService.GetMemberLogbookSummary(memberId);
             if (getMemberLogbookSummary != null)
             {
-                // The summary only lists the entries; each one's detail is a request of its own, read while this Scout's profile is assumed
-                foreach (var summaryResult in getMemberLogbookSummary.results)
+                // The summary only lists the entries; each one's detail is a request of its own. They are read a few at a time
+                // (all while this Scout's profile is assumed) and come back in the order listed.
+                var logbookDetails = await ReadsAtOnce.SelectAsync(getMemberLogbookSummary.results,
+                    summaryResult => _terrainAPIService.GetMemberLogbookDetail(memberId, summaryResult.id));
+                foreach (var getLogbookDetail in logbookDetails)
                 {
-                    var getLogbookDetail = await _terrainAPIService.GetMemberLogbookDetail(memberId, summaryResult.id);
                     if (getLogbookDetail != null)
                     {
                         var activityDate = DateTime.ParseExact(getLogbookDetail.start_date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
