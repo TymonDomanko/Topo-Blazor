@@ -41,7 +41,7 @@ namespace Topo.Services
 
     public interface ISectionReportService
     {
-        public Task<SectionReportResult> GetSectionReport(SectionReportRequest request, Action<string>? progress = null);
+        public Task<SectionReportResult> GetSectionReport(SectionReportRequest request, Action<string>? progress = null, CancellationToken cancellationToken = default);
     }
 
     public class SectionReportService : ISectionReportService
@@ -61,7 +61,7 @@ namespace Topo.Services
             _unitReportService = unitReportService;
         }
 
-        public async Task<SectionReportResult> GetSectionReport(SectionReportRequest request, Action<string>? progress = null)
+        public async Task<SectionReportResult> GetSectionReport(SectionReportRequest request, Action<string>? progress = null, CancellationToken cancellationToken = default)
         {
             var now = DateTime.Now;
             var result = new SectionReportResult
@@ -97,6 +97,8 @@ namespace Topo.Services
 
             foreach (var unitId in request.UnitIds)
             {
+                // a badge order that is no longer wanted stops between units
+                cancellationToken.ThrowIfCancellationRequested();
                 var profile = _storageService.GetProfilesResult?.profiles?.FirstOrDefault(p => p.unit?.id == unitId);
                 var unitName = profile?.unit?.name ?? "";
                 var section = profile?.unit?.section ?? "";
