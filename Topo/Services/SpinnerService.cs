@@ -2,6 +2,13 @@
 {
     public class SpinnerService
     {
+        private static readonly AsyncLocal<bool> Quietly = new AsyncLocal<bool>();
+
+        // Work that carries on in the background, and tells the page what it is doing itself, calls this so that its requests do not
+        // cover the page with the spinner. It lasts for the rest of that work only.
+        public void BeQuiet() => Quietly.Value = true;
+        public bool IsQuiet => Quietly.Value;
+
         // How long to wait after the last request ends before taking the spinner away. A page that reads from Terrain one request
         // after another (each Scout in a unit, say) keeps the one spinner, so its animation carries on instead of starting again
         // each time a request finishes and the next begins.
