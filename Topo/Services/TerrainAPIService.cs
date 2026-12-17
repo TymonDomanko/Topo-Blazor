@@ -26,8 +26,11 @@ namespace Topo.Services
         public Task<GetMembersResultModel?> GetMembersAsync(string selectedUnitId);
         public Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId);
         public Task<GetCalendarsResultModel?> GetCalendarsAsync(string userId);
-        public Task PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel);
+        // Selects the account's calendars; false when Terrain did not take the change
+        public Task<bool> PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel);
         public Task<GetEventsResultModel?> GetEventsAsync(string userId, DateTime fromDate, DateTime toDate);
+        // Compares an event as the list now shows it with when it was last listed, and drops what is kept of it if it differs (see EventListCheck)
+        public Task CheckListedEventAsync(Topo.Model.Program.Event listed);
         public Task<GetEventResultModel?> GetEventAsync(string eventId);
         public Task<List<ProposedActivityModel>?> GetProposedActivitiesAsync(string unitId);
         public Task<GetOASTreeResultsModel?> GetOASTreeAsync(string stream);
@@ -41,7 +44,8 @@ namespace Topo.Services
         public Task<List<UnitMemberMetricsModel>> GetUnitMetrics(string unitId);
         public Task RevokeAssumedProfiles();
         public Task AssumeProfile(string memberId);
-        public Task<GetMemberLogbookMetricsResultModel> GetMemberLogbookMetrics(string memberId);
+        // A Scout's logbook totals (their profile must be assumed); null when Terrain did not answer with a Scout's totals (no connection, not allowed), so that is not kept
+        public Task<GetMemberLogbookMetricsResultModel?> TryGetMemberLogbookMetrics(string memberId);
         public Task<GetMemberLogbookSummaryResultModel> GetMemberLogbookSummary(string memberId);
         public Task<GetMemberLogbookDetailResultModel> GetMemberLogbookDetail(string memberId, string logbookId);
         public Task<GetAdditionalAwardsSpecificationsResultModel> GetAdditionalAwardSpecifications();
@@ -65,6 +69,9 @@ namespace Topo.Services
         public Task<List<GroupMember>> GetGroupMembersAsync(string groupId);
         public Task<string> GetUnitAchievementsJsonAsync(string unitId, string type);
         public Task<string> GetTemplateJsonAsync(string templatePath);
+        // When the oldest of these Scouts' kept Special Interest Area records, or logbooks, was read; null when none are kept
+        public Task<DateTime?> HeldSiaSinceAsync(IEnumerable<string> memberIds);
+        public Task<DateTime?> HeldLogbookSinceAsync(IEnumerable<string> memberIds);
     }
 
     public class TerrainAPIService : ITerrainAPIService
@@ -86,8 +93,12 @@ namespace Topo.Services
         };
         private readonly ILogger<TerrainAPIService> _logger;
 
-        public TerrainAPIService(HttpClient httpClient, StorageService storageService, ILogger<TerrainAPIService> logger)
+        private readonly Topo.Model.Cache.DataCache _dataCache;
+
+        public TerrainAPIService(HttpClient httpClient, StorageService storageService, ILogger<TerrainAPIService> logger,
+            Topo.Model.Cache.DataCache dataCache)
         {
+            _dataCache = dataCache;
             _httpClient = httpClient;
             _storageService = storageService;
             _logger = logger;
@@ -193,7 +204,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{membersAddress}units/{selectedUnitId}/members";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getMembersResultModel = DeserializeObject<GetMembersResultModel>(result);
 
             return getMembersResultModel;
@@ -204,7 +215,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{membersAddress}patrols/{patrolId}/members";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getMembersResultModel = DeserializeObject<GetMembersResultModel>(result);
 
             return getMembersResultModel;
@@ -221,13 +232,13 @@ namespace Topo.Services
             return getCalendarsResultModel;
         }
 
-        public async Task PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel)
+        public async Task<bool> PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel)
         {
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}members/{userId}/calendars";
             var content = JsonConvert.SerializeObject(putCalendarsResultModel);
-            await SendRequest(HttpMethod.Put, requestUri, content);
+            return (await SendRequestWithStatus(HttpMethod.Put, requestUri, content)).Succeeded;
         }
 
         public async Task<GetEventsResultModel?> GetEventsAsync(string userId, DateTime fromDate, DateTime toDate)
@@ -237,18 +248,33 @@ namespace Topo.Services
             var fromDateString = fromDate.ToString("s");
             var toDateString = toDate.ToString("s");
             string requestUri = $"{eventsAddress}members/{userId}/events?start_datetime={fromDateString}&end_datetime={toDateString}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            // null when Terrain did not give the list, which is not the same as there being no events
+            if (!succeeded)
+            {
+                return null;
+            }
             var getEventsResultModel = DeserializeObject<GetEventsResultModel>(result);
 
             return getEventsResultModel;
         }
 
+        public async Task CheckListedEventAsync(Topo.Model.Program.Event listed)
+        {
+            if (await Topo.Model.Cache.EventListCheck.ChangedAsync(_dataCache, $"{_storageService.CacheKeyPrefix}|listed|{listed.id}", listed))
+            {
+                await _dataCache.RemoveAsync(CacheKey(EventUri(listed.id)));
+            }
+        }
+
+        private string EventUri(string eventId) => $"{eventsAddress}events/{eventId}";
+
         public async Task<GetEventResultModel?> GetEventAsync(string eventId)
         {
             await RefreshTokenAsync();
 
-            string requestUri = $"{eventsAddress}events/{eventId}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            string requestUri = EventUri(eventId);
+            var result = await CachedGet(requestUri, body => Topo.Model.Cache.OldEvents.IsOld(body, DateTime.UtcNow));
             var getEventResultModel = DeserializeObject<GetEventResultModel>(result);
 
             return getEventResultModel;
@@ -260,7 +286,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}units/{unitId}/proposals";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             return ProposedActivities.Parse(result);
         }
 
@@ -269,7 +295,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{templatesAddress}oas/{stream}/tree.json";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getOASTreeResultsModel = DeserializeObject<GetOASTreeResultsModel>(result);
 
             return getOASTreeResultsModel;
@@ -280,7 +306,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{templatesAddress}{stream}/latest.json";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getOASTemplateResultModel = DeserializeObject<GetOASTemplateResultModel>(result);
 
             return getOASTemplateResultModel;
@@ -290,7 +316,7 @@ namespace Topo.Services
         {
             await RefreshTokenAsync();
             string requestUri = $"{achievementsAddress}units/{unit}/achievements?type=outdoor_adventure_skill&stream={stream}&branch={branch}&stage={stage}";
-            var responseContentResult = await SendRequest(HttpMethod.Get, requestUri);
+            var responseContentResult = await CachedGet(requestUri);
             // Remove uploaded files from response before deserialising
             responseContentResult = responseContentResult.Replace("\"file_uploader\": [],", "");
             responseContentResult = responseContentResult.Replace("\"file_uploader\": []", "");
@@ -315,8 +341,8 @@ namespace Topo.Services
         {
             await RefreshTokenAsync();
 
-            string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=special_interest_area";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var requestUri = SiaResultsUri(memberId);
+            var result = await CachedGet(requestUri);
             var getSIAResultsModel = DeserializeObject<GetSIAResultsModel>(result);
 
             return getSIAResultsModel ?? new GetSIAResultsModel();
@@ -328,7 +354,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{templatesAddress}sia/{section}/{part}/latest.json";
-            return await SendRequest(HttpMethod.Get, requestUri);
+            return await CachedGet(requestUri);
         }
 
         public async Task<GetSIAResultModel> GetSIAResultForMember(string memberId, string achievementId)
@@ -336,7 +362,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements/{achievementId}?type=special_interest_area";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getSIAResultModel = DeserializeObject<GetSIAResultModel>(result);
 
             return getSIAResultModel ?? new GetSIAResultModel();
@@ -350,7 +376,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             var requestUri = $"{achievementsAddress}units/{unitId}/achievements?type={type}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             if (type == "outdoor_adventure_skill")
                 result = RemoveFileUploaderFromContent(result);
 
@@ -374,7 +400,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             var requestUri = $"{membersAddress}units/{unitId}/metrics";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var unitMetrics = DeserializeObject<List<UnitMemberMetricsModel>>(result);
 
             return unitMetrics ?? new List<UnitMemberMetricsModel>();
@@ -401,22 +427,26 @@ namespace Topo.Services
             var result = await SendRequest(HttpMethod.Post, requestUri);
         }
 
-        public async Task<GetMemberLogbookMetricsResultModel> GetMemberLogbookMetrics(string memberId)
+        public async Task<GetMemberLogbookMetricsResultModel?> TryGetMemberLogbookMetrics(string memberId)
         {
             await RefreshTokenAsync();
 
             var requestUri = $"{achievementsAddress}members/{memberId}/logbook-metrics";
             var result = await SendRequest(HttpMethod.Get, requestUri);
-            var getMemberLogbookMetrics = DeserializeObject<GetMemberLogbookMetricsResultModel>(result);
+            // an error answers with a message and no results
+            if (!result.Contains("\"results\""))
+            {
+                return null;
+            }
 
-            return getMemberLogbookMetrics ?? new GetMemberLogbookMetricsResultModel();
+            return DeserializeObject<GetMemberLogbookMetricsResultModel>(result);
         }
         public async Task<GetMemberLogbookSummaryResultModel> GetMemberLogbookSummary(string memberId)
         {
             await RefreshTokenAsync();
 
-            var requestUri = $"{achievementsAddress}members/{memberId}/logbook";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var requestUri = LogbookUri(memberId);
+            var result = await CachedGet(requestUri);
             var getMemberLogbookSummary = DeserializeObject<GetMemberLogbookSummaryResultModel>(result);
 
             return getMemberLogbookSummary ?? new GetMemberLogbookSummaryResultModel();
@@ -427,7 +457,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             var requestUri = $"{achievementsAddress}members/{memberId}/logbook/{logbookId}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getMemberLogbookDetail = DeserializeObject<GetMemberLogbookDetailResultModel>(result);
 
             return getMemberLogbookDetail ?? new GetMemberLogbookDetailResultModel();
@@ -438,7 +468,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             var requestUri = $"{templatesAddress}additional-awards/specifications.json";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             result = result.Replace("\n", "");
             var getAditionalAwardsSpecifications = DeserializeObject<GetAdditionalAwardsSpecificationsResultModel>("{ \"AwardDescriptions\": " + result + "}");
 
@@ -450,7 +480,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}units/{unitId}/achievements?type=additional_award";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getUnitAchievementsResult = DeserializeObject<GetUnitAchievementsResultModel>(result);
 
             return getUnitAchievementsResult ?? new GetUnitAchievementsResultModel();
@@ -461,7 +491,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}units/{unitId}/submissions?status={status}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getApprovalsResult = DeserializeObject<GetApprovalsResultModel>(result);
 
             return getApprovalsResult ?? new GetApprovalsResultModel();
@@ -528,7 +558,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{member_id}/achievements/{achievement_id}?type={achievement_type}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getMemberAchievementResultModel = DeserializeObject<GetMemberAchievementResultModel>(result);
 
             return getMemberAchievementResultModel ?? new GetMemberAchievementResultModel();
@@ -539,7 +569,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=milestone";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getMilestoneResultModel = DeserializeObject<GetMilestoneResultModel>(result);
 
             return getMilestoneResultModel ?? new GetMilestoneResultModel();
@@ -550,7 +580,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=intro_scouting";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getIntroductionResultsModel = DeserializeObject<GetIntroductionResultsModel>(result);
 
             return getIntroductionResultsModel ?? new GetIntroductionResultsModel();
@@ -561,7 +591,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=intro_section";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getIntroductionResultsModel = DeserializeObject<GetIntroductionResultsModel>(result);
 
             return getIntroductionResultsModel ?? new GetIntroductionResultsModel();
@@ -572,7 +602,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=outdoor_adventure_skill";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             result = RemoveFileUploaderFromContent(result);
             var getUnitAchievementsResultsModel = DeserializeObject<GetUnitAchievementsResultsModel>(result);
 
@@ -584,7 +614,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=adventurous_journey";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getAdventurousJourneyResultsModel = DeserializeObject<GetPeakAwardsResultsModel>(result);
 
             return getAdventurousJourneyResultsModel ?? new GetPeakAwardsResultsModel();
@@ -595,7 +625,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=course_reflection";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getCourseReflectionResultsModel = DeserializeObject<GetPeakAwardsResultsModel>(result);
 
             return getCourseReflectionResultsModel ?? new GetPeakAwardsResultsModel();
@@ -606,7 +636,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=personal_reflection";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getPersonalReflectionResultsModel = DeserializeObject<GetPeakAwardsResultsModel>(result);
 
             return getPersonalReflectionResultsModel ?? new GetPeakAwardsResultsModel();
@@ -617,7 +647,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=additional_award";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var additionalAwardResultsModel = DeserializeObject<Topo.Model.AdditionalAwards.GetUnitAchievementsResultModel>(result);
 
             return additionalAwardResultsModel ?? new Topo.Model.AdditionalAwards.GetUnitAchievementsResultModel();
@@ -629,7 +659,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var achievementsResultModel = DeserializeObject<GetMemberAchievementsResultModel>(result);
 
             return achievementsResultModel ?? new GetMemberAchievementsResultModel();
@@ -641,7 +671,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{membersAddress}groups/{groupId}/units";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             try
             {
                 var token = JToken.Parse(result);
@@ -673,7 +703,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}units/{unitId}/achievements?type={type}";
-            return await SendRequest(HttpMethod.Get, requestUri);
+            return await CachedGet(requestUri);
         }
 
         // What a template asks, by its path, for example "sia/cub/plan" or "oas/bushcraft/3"
@@ -682,7 +712,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{templatesAddress}{templatePath}/latest.json";
-            return await SendRequest(HttpMethod.Get, requestUri);
+            return await CachedGet(requestUri);
         }
 
         public async Task<GetPeakAwardsResultsModel> GetPeakAwardResultsForMember(string memberId)
@@ -690,13 +720,45 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}members/{memberId}/achievements?type=peak_award";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var result = await CachedGet(requestUri);
             var getPeakAwardResultsModel = DeserializeObject<GetPeakAwardsResultsModel>(result);
 
             return getPeakAwardResultsModel ?? new GetPeakAwardsResultsModel();
         }
 
-        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "")
+        // A read that a page may have asked to go through the data cache (see CacheScope)
+        private Task<string> CachedGet(string requestUri, Func<string, bool>? keep = null) =>
+            _dataCache.ReadThroughAsync(CacheKey(requestUri), () => SendRequestWithStatus(HttpMethod.Get, requestUri), keep);
+
+        private string CacheKey(string requestUri) => $"{_storageService.CacheKeyPrefix}|get|{requestUri}";
+
+        private string SiaResultsUri(string memberId) => $"{achievementsAddress}members/{memberId}/achievements?type=special_interest_area";
+
+        private string LogbookUri(string memberId) => $"{achievementsAddress}members/{memberId}/logbook";
+
+        public Task<DateTime?> HeldSiaSinceAsync(IEnumerable<string> memberIds) => OldestHeldAsync(memberIds.Select(SiaResultsUri));
+
+        public Task<DateTime?> HeldLogbookSinceAsync(IEnumerable<string> memberIds) => OldestHeldAsync(memberIds.Select(LogbookUri));
+
+        private async Task<DateTime?> OldestHeldAsync(IEnumerable<string> requestUris)
+        {
+            DateTime? oldest = null;
+            foreach (var requestUri in requestUris)
+            {
+                var held = await _dataCache.GetAsync<string>(CacheKey(requestUri));
+                if (held != null && (oldest == null || held.FetchedUtc < oldest))
+                {
+                    oldest = held.FetchedUtc;
+                }
+            }
+            return oldest;
+        }
+
+        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "") =>
+            (await SendRequestWithStatus(httpMethod, requestUri, content, xAmzTargetHeader)).Body;
+
+        private async Task<(bool Succeeded, string Body)> SendRequestWithStatus(HttpMethod httpMethod, string requestUri, string content = "",
+            string xAmzTargetHeader = "")
         {
             HttpRequestMessage httpRequest = new HttpRequestMessage(httpMethod, requestUri);
             if (!string.IsNullOrEmpty(content))
@@ -716,14 +778,14 @@ namespace Topo.Services
                 var result = responseContent.Result;
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Response: {result}");
-                return result;
+                return (response.IsSuccessStatusCode, result);
             }
             catch( Exception ex )
             {
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; StatusCode: {response.StatusCode}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Exception: {ex}");
-                return "";
+                return (false, "");
             }
 
         }

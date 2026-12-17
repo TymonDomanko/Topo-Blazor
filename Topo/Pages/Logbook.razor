@@ -33,7 +33,13 @@
 
     @if (model.Members != null && model.Members.Any())
     {
-        <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick" Disabled="@(model.Members.Count == 0)" />
+        <DataAgeLine What="Logbook" ReadUtc="_data.ReadUtc" NoneText="Logbooks will be read when a report is made." Updating="_data.Updating" Progress="@_data.Progress" OnRefresh="RefreshClick" />
+        @if (_data.Failed)
+        {
+            <div class="mb-3 text-danger">Couldn't read everything again from Terrain.</div>
+        }
+
+        <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick" Disabled="@(_data.Updating || model.Members.Count == 0)" />
 
         <div>
             <input type="checkbox" id="checkall" @onchange="SelectAllChange" /><span> Select All</span>
