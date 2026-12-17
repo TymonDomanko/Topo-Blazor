@@ -34,6 +34,8 @@ namespace Topo.Controller
         // Laid out again whenever an option changes, from what was read for the unit
         public List<WallchartSheet>? Sheets;
         private List<WallchartItemModel>? _items;
+        // Terrain doesn't share other members' logbooks with a Unit Council youth
+        public bool HideLogbookTotals => _storageService.IsUnitCouncilYouth;
 
         protected override async Task OnInitializedAsync()
         {
@@ -119,7 +121,7 @@ namespace Topo.Controller
             {
                 var groupName = _storageService.GroupName ?? "";
                 var unitName = _storageService.UnitName ?? "";
-                var report = await _reportService.GetWallchartReport(groupName, _storageService.Section, unitName, outputType, JsonConvert.SerializeObject(_items), model.BreakByPatrol);
+                var report = await _reportService.GetWallchartReport(groupName, _storageService.Section, unitName, outputType, JsonConvert.SerializeObject(_items), model.BreakByPatrol, HideLogbookTotals);
                 var fileName = $"Wallchart_{model.UnitName.Replace(' ', '_')}.{extension}";
 
                 // Send the data to JS to actually download the file

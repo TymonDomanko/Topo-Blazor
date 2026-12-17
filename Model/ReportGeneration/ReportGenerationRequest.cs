@@ -51,6 +51,8 @@
         public DateTime ToDate { get; set; }
         public TimeSpan CurrentUtcOffset { get; set; } = TimeZoneInfo.Local.GetUtcOffset(DateTime.Now);
         public bool BreakByPatrol { get; set; } = false;
+        // Wallchart: leave out the nights camped and km hiked columns
+        public bool HideLogbookTotals { get; set; } = false;
         public bool GroupByMember { get; set; } = false;
         public bool FormatLikeTerrain { get; set; } = false;
         public Topo.Model.Program.SignInSheetOptions SignInSheetOptions { get; set; } = new Topo.Model.Program.SignInSheetOptions();

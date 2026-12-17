@@ -58,7 +58,7 @@ namespace Topo.Controller
 
         protected override async Task OnInitializedAsync()
         {
-            if (!_storageService.IsAuthenticated || _storageService.IsYouthMember)
+            if (!_storageService.IsAuthenticated || _storageService.IsPlainYouth)
             {
                 NavigationManager.NavigateTo("index");
                 return;

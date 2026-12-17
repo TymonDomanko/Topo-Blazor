@@ -56,7 +56,7 @@
     {
         <ReportButtons Name="Wallchart" OnPdf="WallchartReportPdfClick" OnXlsx="WallchartReportXlsxClick" Disabled="@(Sheets.Count == 0)" />
 
-        <WallchartPreview Sheets="Sheets" />
+        <WallchartPreview Sheets="Sheets" HideLogbookTotals="HideLogbookTotals" />
     }
 
 </EditForm>

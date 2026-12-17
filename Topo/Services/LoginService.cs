@@ -77,30 +77,34 @@ namespace Topo.Services
         {
             await GetUserAsync();
             await GetProfilesAsync();
-            var isLeader = false;
             if (_storageService.GetProfilesResult?.profiles != null && _storageService.GetProfilesResult.profiles.Length > 0)
             {
                 _storageService.MemberName = _storageService.GetProfilesResult.profiles[0].member?.name ?? "";
                 _storageService.GroupName = _storageService.GetProfilesResult.profiles[0].group?.name ?? "";
-                foreach (var profile in _storageService.GetProfilesResult.profiles)
-                {
-                    if (profile.group != null && profile.group.roles != null && profile.group.roles.Any(x => x == "group-leader" || x.StartsWith("support-leader-group-")))
-                    {
-                        isLeader = true;
-                        break;
-                    }
-                    if (profile.unit != null && profile.unit.roles != null && profile.unit.roles.Any(x => x == "unit-council"))
-                    {
-                        isLeader = true;
-                        break;
-                    }
-                }
-                _storageService.IsYouthMember = !isLeader;
+                _storageService.Role = UserRoles.RoleOf(_storageService.GetProfilesResult.profiles, await GetOwnUnitsAsync());
             }
             _storageService.Groups = GetGroups();
             _storageService.GroupId = _storageService.Groups.Count == 1 ? _storageService.Groups.FirstOrDefault().Key : "";
             _storageService.GroupName = _storageService.Groups.Count == 1 ? _storageService.Groups.FirstOrDefault().Value : "";
             await UserDefaultsStore.ApplyAsync(_localStorageService, _storageService);
+        }
+
+        // The signed-in member's units with their duty, or null when they can't be read
+        private async Task<MemberUnit[]?> GetOwnUnitsAsync()
+        {
+            var memberId = _storageService.GetProfilesResult?.profiles?.FirstOrDefault()?.member?.id;
+            if (string.IsNullOrEmpty(memberId))
+            {
+                return null;
+            }
+            try
+            {
+                return (await _terrainAPIService.GetMemberAsync(memberId))?.units;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public async Task PersistSessionAsync()

@@ -66,7 +66,8 @@ namespace Topo.Services
             progress?.Invoke("the unit's records");
             var logbookRead = ReadLogbookTotals(youth, progress);
             // Terrain works out each member's Peak Award Progress itself; read it rather than estimating it here
-            var peakProgressRead = _terrainAPIService.GetUnitMetrics(selectedUnitId);
+            // (a plain youth can't read the unit's metrics, so their own figure is read instead)
+            var peakProgressRead = _storageService.IsPlainYouth ? ReadOwnPeakProgress(youth, section) : _terrainAPIService.GetUnitMetrics(selectedUnitId);
             // Each kind of record is read once for the whole unit instead of once per member.
             // Every record carries its member_id, so ToLookup lets the loop below ask for "this member's records" as it did before;
             // a member with none gets an empty list.
@@ -256,12 +257,44 @@ namespace Topo.Services
             return wallchartItems;
         }
 
+        // Each member's own Peak Award Progress, in the shape of the unit metrics. A member whose figure can't be read gets none.
+        private async Task<List<UnitMemberMetricsModel>> ReadOwnPeakProgress(List<MemberListModel> youth, string section)
+        {
+            var metrics = new List<UnitMemberMetricsModel>();
+            foreach (var member in youth)
+            {
+                try
+                {
+                    var progress = await _terrainAPIService.GetMemberPeakAwardProgress(member.id, section);
+                    if (progress.HasValue)
+                    {
+                        metrics.Add(new UnitMemberMetricsModel { member_id = member.id, achievement_metrics = new UnitMemberAchievementMetricsModel { peak_award_progress = progress.Value } });
+                    }
+                }
+                catch (Exception)
+                {
+                    // left out, as when the unit metrics don't list someone
+                }
+            }
+            return metrics;
+        }
+
         // Each Scout's logbook totals. A Scout's profile has to be taken on to read them, and Terrain keeps only one profile
         // taken on at a time, so this goes one Scout at a time. It is started alongside the unit-wide reads, which work while a
         // profile is taken on, so it doesn't hold them up.
         private async Task<Dictionary<string, (float nights, float kms)>> ReadLogbookTotals(List<MemberListModel> youth, Action<string>? progress)
         {
             var totals = new Dictionary<string, (float nights, float kms)>();
+            // Terrain doesn't share other members' logbooks with a Unit Council youth, and the columns are hidden for them.
+            // A plain youth's list is only themselves, so their own totals are read.
+            if (_storageService.IsUnitCouncilYouth)
+            {
+                foreach (var member in youth)
+                {
+                    totals[member.id] = (0, 0);
+                }
+                return totals;
+            }
             // the Reading line names each Scout the short way, as the reports do
             var shortNames = SignInSheetLayout.GetDisplayNames(youth, false);
             try

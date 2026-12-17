@@ -51,7 +51,7 @@
             </div>
         </div>
 
-        @if (!_storageService.IsYouthMember)
+        @if (_storageService.IsLeader)
         {
             <div class="export-panel">
                 <div class="export-panel-label">Send the plan to Terrain</div>

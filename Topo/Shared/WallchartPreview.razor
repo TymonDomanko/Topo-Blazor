@@ -16,7 +16,7 @@
             <thead>
                 <tr class="groups">
                     <th class="name"></th>
-                    @foreach (var group in WallchartLayout.Groups)
+                    @foreach (var group in WallchartLayout.ShownGroups(HideLogbookTotals))
                     {
                         <th colspan="@group.Span" class="text-center">@group.Heading</th>
                     }
@@ -28,11 +28,11 @@
                     {
                         <th colspan="@group.Span" class="text-center">@group.Heading</th>
                     }
-                    <th colspan="13"></th>
+                    <th colspan="@(WallchartLayout.ShownColumns(HideLogbookTotals).Count() - 27)"></th>
                 </tr>
                 <tr>
                     <th class="name">Name</th>
-                    @foreach (var column in WallchartLayout.Columns)
+                    @foreach (var column in WallchartLayout.ShownColumns(HideLogbookTotals))
                     {
                         <th class="turned"><span>@column</span></th>
                     }
@@ -43,7 +43,7 @@
                 {
                     <tr>
                         <td class="name">@row.Name</td>
-                        @foreach (var cell in row.Cells)
+                        @foreach (var cell in WallchartLayout.ShownCells(row, HideLogbookTotals))
                         {
                             <td colspan="@cell.Span" class="text-center" style="@(cell.Colour == null ? null : "background-color: " + cell.Colour)">@Text(cell)</td>
                         }
@@ -60,6 +60,10 @@
 @code {
     [Parameter]
     public List<WallchartSheet> Sheets { get; set; } = new List<WallchartSheet>();
+
+    // Leaves out the nights camped and km hiked columns
+    [Parameter]
+    public bool HideLogbookTotals { get; set; }
 
     private static string Text(WallchartCell cell) => cell.Kind switch
     {

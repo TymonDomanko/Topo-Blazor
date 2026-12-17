@@ -10,18 +10,21 @@
 
 <NavTabs />
 
-<div class="form-group mb-3 row">
-    <label for="unit" class="col-sm-2 col-form-label">Select Unit</label>
-    <div class="col-sm-3">
-        <select id="unit" class="form-select" value="@model.UnitId" @onchange="UnitChange">
-            <option value="">Select unit</option>
-            @foreach (var unit in model.Units)
-            {
-                <option value="@unit.Key">@unit.Value</option>
-            }
-        </select>
+@if (model.IsLeader)
+{
+    <div class="form-group mb-3 row">
+        <label for="unit" class="col-sm-2 col-form-label">Select Unit</label>
+        <div class="col-sm-3">
+            <select id="unit" class="form-select" value="@model.UnitId" @onchange="UnitChange">
+                <option value="">Select unit</option>
+                @foreach (var unit in model.Units)
+                {
+                    <option value="@unit.Key">@unit.Value</option>
+                }
+            </select>
+        </div>
     </div>
-</div>
+}
 
 <div class="form-group mb-3 row">
     <label for="member" class="col-sm-2 col-form-label">Select Member</label>

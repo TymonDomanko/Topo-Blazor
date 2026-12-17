@@ -400,7 +400,7 @@
                                                 <input type="time" class="form-control form-control-sm" title="Start, blank for the usual @draft.NightStart" value="@edit.StartTime" @onchange="e => SetTime(v => edit.StartTime = v, e)" disabled="@night.Skipped" />
                                                 <input type="time" class="form-control form-control-sm" title="End, blank for the usual @draft.NightEnd" value="@edit.EndTime" @onchange="e => SetTime(v => edit.EndTime = v, e)" disabled="@night.Skipped" />
                                             </div>
-                                            @if (edit.TerrainEventId != "" && !_storageService.IsYouthMember)
+                                            @if (edit.TerrainEventId != "" && _storageService.IsLeader)
                                             {
                                                 <button type="button" class="btn btn-link btn-sm text-danger p-0 mt-1" title="Cancel this activity in Terrain, where everyone in the unit can see it" @onclick="() => DeleteFromTerrainClick(edit)">Delete from Terrain</button>
                                             }
@@ -465,7 +465,7 @@
                     <ReportButton Name="Program" Format="docx" Disabled="@(document.Rows.Count == 0)" OnClick="WordClick" />
                 </ReportButtons>
             </div>
-            @if (!_storageService.IsYouthMember)
+            @if (_storageService.IsLeader)
             {
                 <div class="export-panel">
                     <div class="export-panel-label">Terrain <span class="text-muted">(nothing is sent automatically)</span></div>
@@ -659,7 +659,7 @@
                 <input type="time" class="form-control form-control-sm" title="End, blank for the usual" value="@extra.EndTime" @onchange="e => SetTime(v => extra.EndTime = v, e)" />
             </span>
         </div>
-        @if (extra.TerrainEventId != "" && !_storageService.IsYouthMember)
+        @if (extra.TerrainEventId != "" && _storageService.IsLeader)
         {
             <button type="button" class="btn btn-link btn-sm text-danger p-0 align-self-start" title="Cancel this activity in Terrain, where everyone in the unit can see it" @onclick="() => DeleteFromTerrainClick(extra)">Delete from Terrain</button>
         }

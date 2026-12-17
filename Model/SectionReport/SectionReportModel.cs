@@ -217,6 +217,34 @@ namespace Topo.Model.SectionReport
         public DateTime From { get; set; }
         public DateTime To { get; set; }
         public bool IsGroup { get; set; }
+        // Leaves out who is in each unit (youth, ages, joining, leaving and leaders), for a Unit Council youth
+        public bool HideMembers { get; set; }
+
+        // Hides the members' part and takes every name out, so nothing names a member even where HideMembers isn't read
+        public void LeaveOutMembers()
+        {
+            HideMembers = true;
+            foreach (var unit in Sections)
+            {
+                foreach (var member in unit.NewMembers)
+                {
+                    member.Name = string.Empty;
+                }
+                foreach (var member in unit.Departed)
+                {
+                    member.Id = string.Empty;
+                    member.MemberNumber = string.Empty;
+                    member.Name = string.Empty;
+                    member.Source = string.Empty;
+                }
+                foreach (var leader in unit.Leaders.Concat(unit.YouthHelpers))
+                {
+                    leader.Name = string.Empty;
+                }
+                unit.NewLeaders.Clear();
+                unit.DepartedLeaders.Clear();
+            }
+        }
         public List<SectionReportModel> Sections { get; set; } = new List<SectionReportModel>();
 
         public int TotalYouth => Sections.Sum(s => s.CurrentYouth);

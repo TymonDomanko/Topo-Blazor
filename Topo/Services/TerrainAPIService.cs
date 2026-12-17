@@ -29,6 +29,7 @@ namespace Topo.Services
         public Task<GetUserResultModel?> GetUserAsync();
         public Task<GetProfilesResultModel> GetProfilesAsync();
         public Task<GetMembersResultModel?> GetMembersAsync(string selectedUnitId);
+        public Task<GetMemberResultModel?> GetMemberAsync(string memberId);
         public Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId);
         public Task<GetCalendarsResultModel?> GetCalendarsAsync(string userId);
         public Task PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel);
@@ -60,6 +61,7 @@ namespace Topo.Services
         public Task<string> GetSIATemplateJsonAsync(string section, string part);
         public Task<GetGroupLifeResultModel> GetGroupLifeForUnit(string unitId);
         public Task<List<UnitMemberMetricsModel>> GetUnitMetrics(string unitId);
+        public Task<double?> GetMemberPeakAwardProgress(string memberId, string section);
         public Task RevokeAssumedProfiles();
         public Task AssumeProfile(string memberId);
         public Task<GetMemberLogbookMetricsResultModel> GetMemberLogbookMetrics(string memberId);
@@ -227,6 +229,15 @@ namespace Topo.Services
             return getMembersResultModel;
         }
 
+        public async Task<GetMemberResultModel?> GetMemberAsync(string memberId)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{membersAddress}members/{memberId}";
+            var result = await SendRequest(HttpMethod.Get, requestUri);
+            return DeserializeObject<GetMemberResultModel>(result);
+        }
+
         public async Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId)
         {
             await RefreshTokenAsync();
@@ -251,6 +262,12 @@ namespace Topo.Services
 
         public async Task PutCalendarsAsync(string userId, GetCalendarsResultModel putCalendarsResultModel)
         {
+            // A plain youth only sees events they are invited to, so their calendar choice is left as it is
+            if (_storageService.IsPlainYouth)
+            {
+                return;
+            }
+
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}members/{userId}/calendars";
@@ -493,6 +510,16 @@ namespace Topo.Services
             return getGroupLifeResultModel ?? new GetGroupLifeResultModel();
         }
 
+        // One member's Peak Award Progress (0-100), the same figure as in the unit metrics, which a plain youth can't read
+        public async Task<double?> GetMemberPeakAwardProgress(string memberId, string section)
+        {
+            await RefreshTokenAsync();
+
+            var requestUri = $"{achievementsAddress}members/{memberId}/peak-award-progress?section={Uri.EscapeDataString(section)}";
+            var result = await SendRequest(HttpMethod.Get, requestUri);
+            return DeserializeObject<UnitMemberAchievementMetricsModel>(result)?.peak_award_progress;
+        }
+
         // The figures behind Terrain's Group Life table, one row per member in the unit
         public async Task<List<UnitMemberMetricsModel>> GetUnitMetrics(string unitId)
         {
@@ -505,8 +532,14 @@ namespace Topo.Services
             return unitMetrics ?? new List<UnitMemberMetricsModel>();
         }
 
+        // Only leaders assume other members' profiles, so a youth has nothing to revoke
         public async Task RevokeAssumedProfiles()
         {
+            if (!_storageService.IsLeader)
+            {
+                return;
+            }
+
             await RefreshTokenAsync();
 
             var requestUri = $"{membersAddress}revoke-assumed-profiles";
@@ -515,7 +548,7 @@ namespace Topo.Services
 
         public async Task AssumeProfile(string memberId)
         {
-            if (_storageService.IsYouthMember)
+            if (!_storageService.IsLeader)
             {
                 return;
             }

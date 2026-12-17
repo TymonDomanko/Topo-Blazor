@@ -50,6 +50,25 @@ namespace Topo.Controller
                 model.UnitId = _storageService.UnitId;
                 await PopulateMembers();
             }
+            // a youth can only look at their own history, so it is shown straight away and there is no unit to pick
+            model.IsLeader = _storageService.IsLeader;
+            if (!model.IsLeader)
+            {
+                if (string.IsNullOrEmpty(model.UnitId))
+                {
+                    await PopulateMembers();
+                }
+                await ShowOwnHistory();
+            }
+        }
+
+        private async Task ShowOwnHistory()
+        {
+            var own = model.Members.FirstOrDefault();
+            if (own != null)
+            {
+                await LoadMember(own.id ?? "");
+            }
         }
 
         internal async Task UnitChange(ChangeEventArgs e)
@@ -67,15 +86,17 @@ namespace Topo.Controller
 
         private async Task PopulateMembers()
         {
-            model.Members = string.IsNullOrEmpty(model.UnitId)
+            model.Members = string.IsNullOrEmpty(model.UnitId) && _storageService.IsLeader
                 ? new List<MemberListModel>()
-                : (await _membersService.GetMembersAsync(model.UnitId))
+                : (await _membersService.GetMembersOrOnlyMeAsync(model.UnitId))
                     .OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
         }
 
-        internal async Task MemberChange(ChangeEventArgs e)
+        internal async Task MemberChange(ChangeEventArgs e) => await LoadMember(e.Value?.ToString() ?? "");
+
+        private async Task LoadMember(string memberId)
         {
-            model.MemberId = e.Value?.ToString() ?? "";
+            model.MemberId = memberId;
             model.History = null;
             model.ErrorMessage = "";
             var request = ++_loadRequest;

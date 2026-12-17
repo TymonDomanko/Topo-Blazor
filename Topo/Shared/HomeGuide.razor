@@ -5,16 +5,16 @@
         Topo reads from your Terrain account and turns it into the reports and print-outs leaders ask for: patrol lists,
         sign in sheets, badge progress, wallcharts and more.
     </p>
-    @if (IsYouthMember)
+    @if (IsPlainYouth)
     {
-        <p>Use the menu on the left to see your Logbook, your Additional Awards and your Personal Progress.</p>
+        <p>Use the menu on the left to see your own record: your logbook, badgework, progress, history and the events you are invited to.</p>
     }
     else
     {
         <p>Pick your group above, then use the menu on the left. It is grouped like this:</p>
     }
 </div>
-@if (!IsYouthMember)
+@if (!IsPlainYouth)
 {
     <div class="mb-3">
         <h4>Basecamp</h4>
@@ -78,5 +78,5 @@
 
 @code {
     [Parameter]
-    public bool IsYouthMember { get; set; }
+    public bool IsPlainYouth { get; set; }
 }

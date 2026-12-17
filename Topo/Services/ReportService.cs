@@ -20,7 +20,7 @@ namespace Topo.Services
         public Task<byte[]> GetReadyToSubmitReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReportData);
         public Task<byte[]> GetMilestoneReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReportData, bool breakByPatrol);
         public Task<byte[]> GetLogbookReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReportData);
-        public Task<byte[]> GetWallchartReport(string groupName, string section, string unitName, OutputType outputType, string serialisedWallchartItems, bool breakByPatrol);
+        public Task<byte[]> GetWallchartReport(string groupName, string section, string unitName, OutputType outputType, string serialisedWallchartItems, bool breakByPatrol, bool hideLogbookTotals = false);
         public Task<byte[]> GetOasSummaryReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReport);
         public Task<byte[]> GetMilestoneProgressReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReport);
         public Task<byte[]> GetAdditionalAwardsReport(string groupName, string section, string unitName, OutputType outputType, string serialisedReportData, bool breakByPatrol);
@@ -281,7 +281,7 @@ namespace Topo.Services
             return await CallReportGeneratorFunction(reportGenerationRequest);
         }
 
-        public async Task<byte[]> GetWallchartReport(string groupName, string section, string unitName, OutputType outputType, string serialisedWallchartItems, bool breakByPatrol = false)
+        public async Task<byte[]> GetWallchartReport(string groupName, string section, string unitName, OutputType outputType, string serialisedWallchartItems, bool breakByPatrol = false, bool hideLogbookTotals = false)
         {
             var reportGenerationRequest = new ReportGenerationRequest()
             {
@@ -291,7 +291,8 @@ namespace Topo.Services
                 UnitName = unitName,
                 OutputType = outputType,
                 ReportData = serialisedWallchartItems,
-                BreakByPatrol = breakByPatrol
+                BreakByPatrol = breakByPatrol,
+                HideLogbookTotals = hideLogbookTotals
             };
 
             var report = await CallReportGeneratorFunction(reportGenerationRequest);

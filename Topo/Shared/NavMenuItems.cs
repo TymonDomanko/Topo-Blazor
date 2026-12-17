@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Components.Routing;
 using Topo.Services;
+using Topo.Model.Login;
 
 namespace Topo.Shared
 {
@@ -9,9 +10,13 @@ namespace Topo.Shared
     {
         None = 0,
         SignedOut = 1,
+        // A youth member who is not on the unit council: only their own record
         Youth = 2,
         Leader = 4,
-        SignedIn = Youth | Leader,
+        // A youth member on the unit council: the unit's pages, but only their own logbook and history
+        UnitCouncil = 8,
+        LeaderOrUnitCouncil = Leader | UnitCouncil,
+        SignedIn = Youth | Leader | UnitCouncil,
         Everyone = SignedOut | SignedIn
     }
 
@@ -45,6 +50,8 @@ namespace Topo.Shared
 
     // The menu, top to bottom. To add a page, add a NavItem to the group it belongs in; to change the order,
     // move the line (or move a whole group). Nothing else needs to change.
+    // Everyone signed in gets the same groups in the same order. A plain youth sees only the links about their own
+    // record, so the unit-wide ones are marked LeaderOrUnitCouncil.
     public static class NavMenuItems
     {
         public const string HelpUrl = "https://github.com/NomisNostab/Topo-Blazor/wiki";
@@ -59,7 +66,7 @@ namespace Topo.Shared
             {
                 new("Login", "login", "oi-lock-unlocked"),
             }),
-            new("Basecamp", NavAudience.Leader, new NavItem[]
+            new("Basecamp", NavAudience.SignedIn, new NavItem[]
             {
                 new("SIA", "sia", "oi-clipboard", SubItems: new NavItem[] { new("SIA Progress", "siaprogress", "oi-task") }),
                 new("OAS", "oas", "oi-compass", SubItems: new NavItem[] { new("OAS Progress", "oasprogress", "oi-task") }),
@@ -68,44 +75,38 @@ namespace Topo.Shared
                 new("Logbook", "logbook", "oi-book"),
                 new("Personal Progress", "progress/progress", "oi-person"),
             }),
-            new("Approvals", NavAudience.Leader, new NavItem[]
+            new("Approvals", NavAudience.LeaderOrUnitCouncil, new NavItem[]
             {
                 new("Approvals", "approvals/approvals", "oi-thumb-up"),
                 new("Pending Approvals", "approvals/pending", "oi-list"),
                 new("Mass awarding", "approvals/massaward", "oi-star"),
             }),
-            new("Members", NavAudience.Leader, new NavItem[]
+            new("Members", NavAudience.LeaderOrUnitCouncil, new NavItem[]
             {
                 new("Members", "members", "oi-people"),
                 new("Patrol Planner", "patrolplanner", "oi-random"),
             }),
-            new("Programming", NavAudience.Leader, new NavItem[]
+            new("Programming", NavAudience.SignedIn, new NavItem[]
             {
                 new("Program", "program", "oi-calendar"),
-                new("Program Ideas", "programideas", "oi-lightbulb", SubItems: new NavItem[] { new("Proposed Activities", "programideas/proposed", "oi-comment-square") }),
-                new("Program Builder", "programbuilder", "oi-wrench"),
-                new("Sign In Sheet", "signinsheet", "oi-pencil"),
-                new("Attendance", "attendance", "oi-circle-check"),
+                new("Program Ideas", "programideas", "oi-lightbulb", SubItems: new NavItem[] { new("Proposed Activities", "programideas/proposed", "oi-comment-square", NavAudience.LeaderOrUnitCouncil) }),
+                new("Program Builder", "programbuilder", "oi-wrench", NavAudience.LeaderOrUnitCouncil),
+                new("Sign In Sheet", "signinsheet", "oi-pencil", NavAudience.LeaderOrUnitCouncil),
+                new("Attendance", "attendance", "oi-circle-check", NavAudience.LeaderOrUnitCouncil),
             }),
-            new("Group Life", NavAudience.Leader, new NavItem[]
+            new("Group Life", NavAudience.SignedIn, new NavItem[]
             {
                 new("Wallchart", "wallchart", "oi-bar-chart"),
                 new("Ready to Submit", "readytosubmit", "oi-share"),
-                new("Section/Group Report", "sectionreport", "oi-pie-chart"),
-                new("Unit History", "scoutinghistory/unit", "oi-clock", SubItems: new NavItem[] { new("Scouting History", "scoutinghistory/member", "oi-person") }),
-                new("Badge Order", "badgeorder", "oi-cart"),
-            }),
-            new(null, NavAudience.Youth, new NavItem[]
-            {
-                new("Logbook", "logbook", "oi-book"),
-                new("Additional Awards", "awards", "oi-shield"),
-                new("Personal Progress", "progress/progress", "oi-person"),
-                new("SIA Progress", "siaprogress", "oi-task"),
-                new("Scouting History", "scoutinghistory/member", "oi-clock"),
+                new("Section/Group Report", "sectionreport", "oi-pie-chart", NavAudience.LeaderOrUnitCouncil),
+                new("Unit History", "scoutinghistory/unit", "oi-clock", NavAudience.Leader, SubItems: new NavItem[] { new("Scouting History", "scoutinghistory/member", "oi-person") }),
+                // a youth has no Unit History, so their own Scouting History is a link of its own
+                new("Scouting History", "scoutinghistory/member", "oi-clock", NavAudience.Youth | NavAudience.UnitCouncil),
+                new("Badge Order", "badgeorder", "oi-cart", NavAudience.Leader),
             }),
             new("Settings", NavAudience.SignedIn, new NavItem[]
             {
-                new("Settings", "settings", "oi-cog", NavAudience.Leader, SubItems: new NavItem[]
+                new("Settings", "settings", "oi-cog", SubItems: new NavItem[]
                 {
                     new("Enable Logging", "logging", "oi-document", NavAudience.Leader,
                         TitleFor: storage => storage.LogToQueue ? "Stop Logging" : "Enable Logging")
@@ -125,7 +126,8 @@ namespace Topo.Shared
                 foreach (var item in group.Items.Where(i => IsShownTo(i.Audience, viewer) && i.SubItems is { Count: > 0 }))
                 {
                     var tabs = new[] { item }.Concat(item.SubItems!.Where(s => IsShownTo(s.Audience, viewer))).ToList();
-                    if (tabs.Any(t => string.Equals(t.Href.Trim('/'), wanted, StringComparison.OrdinalIgnoreCase)))
+                    // one tab on its own (a plain youth's Program Ideas, say) is no choice, so it isn't shown
+                    if (tabs.Count > 1 && tabs.Any(t => string.Equals(t.Href.Trim('/'), wanted, StringComparison.OrdinalIgnoreCase)))
                     {
                         return tabs;
                     }
@@ -137,8 +139,12 @@ namespace Topo.Shared
         // The audience the current user belongs to
         public static NavAudience AudienceFor(StorageService storage) =>
             !storage.IsAuthenticated ? NavAudience.SignedOut
-            : storage.IsYouthMember ? NavAudience.Youth
-            : NavAudience.Leader;
+            : storage.Role switch
+            {
+                UserRole.PlainYouth => NavAudience.Youth,
+                UserRole.UnitCouncilYouth => NavAudience.UnitCouncil,
+                _ => NavAudience.Leader
+            };
 
         public static bool IsShownTo(NavAudience entry, NavAudience viewer) => (entry & viewer) != 0;
     }

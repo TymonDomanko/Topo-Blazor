@@ -44,6 +44,8 @@ namespace Topo.Controller
         public bool IsGroup => model.SelectedUnits.Count > 1;
         // What the downloads are called: the report's own title
         public string ReportName => Result?.Report.IsGroup == true ? "Group Report" : "Section Report";
+        // A Unit Council youth gets the unit's activities and awards, but not who is in it
+        public bool HideMembers => !_storageService.IsLeader;
         public bool AllUnitsSelected => model.Units.Count > 0 && model.SelectedUnits.Count == model.Units.Count;
 
         private static string RosterKey(string unitId) => $"SectionReportRoster_{unitId}";
@@ -293,6 +295,11 @@ namespace Topo.Controller
             try
             {
                 Result = await _sectionReportService.GetSectionReport(request, step => { Progress = step; InvokeAsync(StateHasChanged); });
+                if (HideMembers)
+                {
+                    Result.Report.LeaveOutMembers();
+                    Result.Rosters.Clear();
+                }
             }
             catch (Exception)
             {
@@ -334,7 +341,7 @@ namespace Topo.Controller
             var fileName = $"{(report.IsGroup ? "GroupReport" : "SectionReport")}_{unitName.Replace(' ', '_')}_{report.From:yyyy-MM-dd}_{report.To:yyyy-MM-dd}" + (isPdf ? ".pdf" : ".xlsx");
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, isPdf ? "application/pdf" : "application/vnd.ms-excel", bytes);
 
-            if (model.SaveRoster)
+            if (model.SaveRoster && !HideMembers)
             {
                 foreach (var roster in Result.Rosters)
                     await _localStorageService.SetItemAsync(RosterKey(roster.Key), roster.Value);
