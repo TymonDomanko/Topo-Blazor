@@ -1,4 +1,5 @@
 using Topo.Model.YearsOfService;
+using Topo.Model.Cache;
 using Blazored.LocalStorage;
 using Topo.Model.AdditionalAwards;
 using Topo.Model.Members;
@@ -64,8 +65,11 @@ namespace Topo.Services
         private readonly IMembersService _membersService;
         private readonly ILocalStorageService _localStorage;
 
-        public AdditionalAwardCheckService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, ILocalStorageService localStorage, IYearsOfServiceService yearsOfService)
+        private readonly ITerrainLocks _locks;
+
+        public AdditionalAwardCheckService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, ILocalStorageService localStorage, IYearsOfServiceService yearsOfService, ITerrainLocks locks)
         {
+            _locks = locks;
             _yearsOfService = yearsOfService;
             _storageService = storageService;
             _terrainAPIService = terrainAPIService;
@@ -95,6 +99,8 @@ namespace Topo.Services
 
         public async Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null)
         {
+            // what is changed is worked out from Terrain as it is now, whatever page asked
+            using var live = CacheScope.Outside();
             var result = new AwardScanResult();
             var tiers = await TiersAsync();
 
@@ -189,6 +195,8 @@ namespace Topo.Services
                         {
                             await pacing.WaitForGapAsync();
                         }
+                        // only one Scout's profile can be assumed at a time, across pages and tabs
+                        using var profileLock = await _locks.ProfileAsync();
                         try
                         {
                             await _terrainAPIService.AssumeProfile(member.id);
@@ -242,7 +250,11 @@ namespace Topo.Services
             }
             finally
             {
-                await _terrainAPIService.RevokeAssumedProfiles();
+                // not while a page has a Scout's profile taken on for its own reading
+                using (await _locks.ProfileAsync())
+                {
+                    await _terrainAPIService.RevokeAssumedProfiles();
+                }
             }
             if (result.Stopped)
             {
@@ -349,6 +361,8 @@ namespace Topo.Services
 
         public async Task<AwardWriteSummary> PresentAsync(IEnumerable<AwardRow> rows, DateTime presented)
         {
+            // what is changed is worked out from Terrain as it is now, whatever page asked
+            using var live = CacheScope.Outside();
             var all = rows.ToList();
             // Years of service are kept in the group's store; the other awards are recorded in Terrain
             var yearsOfService = all.Where(r => YearsOfServiceAwards.IsYearsOfService(r.AwardId)).ToList();
@@ -431,12 +445,14 @@ namespace Topo.Services
             {
                 var member = youth.First(m => m.id == scout.Key);
                 progress?.Invoke($"{Name(member)}'s logbook, for the day each lower level was earned");
+                if (pacing != null)
+                {
+                    await pacing.WaitForGapAsync();
+                }
+                // only one Scout's profile can be assumed at a time, across pages and tabs
+                using var profileLock = await _locks.ProfileAsync();
                 try
                 {
-                    if (pacing != null)
-                    {
-                        await pacing.WaitForGapAsync();
-                    }
                     await _terrainAPIService.AssumeProfile(member.id);
                     pacing?.ProfileTakenOn();
                     pacing?.ThrowIfPageNeedsTerrain();

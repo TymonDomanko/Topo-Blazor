@@ -20,7 +20,13 @@ namespace Topo.Services
         public Task SetCalendar(string calendarId);
         public Task SetCalendar(string[] calendarIds);
         public Task ResetCalendar();
-        public Task<List<EventListModel>> GetEventsForDates(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default, Action<string>? progress = null);
+        // Reads with the given calendars switched on, one such read at a time, and puts the selection back
+        public Task<T> WithCalendarsAsync<T>(string[] calendarIds, Func<Task<T>> read, CancellationToken cancellationToken = default);
+        // A list of events through the data cache: a page showing what is held gets the kept list first, and it is read from Terrain every time
+        // (see DataCache.CheckedReadAsync). read lists them, giving null when Terrain would not. Null when there is no list to give.
+        public Task<List<Event>?> ListedEventsAsync(string[]? calendarIds, DateTime from, DateTime to, Func<Task<IEnumerable<Event>?>> read);
+        // The events between the dates on the given calendars, which are switched on while they are listed
+        public Task<List<EventListModel>> GetEventsForDates(DateTime fromDate, DateTime toDate, string[] calendarIds, CancellationToken cancellationToken = default, Action<string>? progress = null);
         public Task<List<AwardEventChoice>> GetEventChoices(DateTime fromDate, DateTime toDate, string unitId);
         public Task<HashSet<string>> GetAttendedMemberIds(string eventId);
         public Task<EventListModel> GetAttendanceForEvent(string eventId);
@@ -41,23 +47,17 @@ namespace Topo.Services
         // True from when the calendars are switched until they are put back. What is kept to put back is only taken when they are not switched, so a
         // second read that starts before the first has put them back does not keep the switched ones as what to put back.
         private bool _switched;
-        private readonly SemaphoreSlim _calendarLock = new SemaphoreSlim(1, 1);
 
-        private sealed class CalendarLockRelease : IDisposable
-        {
-            private SemaphoreSlim? _lock;
-            public CalendarLockRelease(SemaphoreSlim calendarLock) => _lock = calendarLock;
-            public void Dispose() => Interlocked.Exchange(ref _lock, null)?.Release();
-        }
+        public Task<IDisposable> LockCalendarsAsync(CancellationToken cancellationToken = default) => _locks.CalendarsAsync(cancellationToken);
 
-        public async Task<IDisposable> LockCalendarsAsync(CancellationToken cancellationToken = default)
-        {
-            await _calendarLock.WaitAsync(cancellationToken);
-            return new CalendarLockRelease(_calendarLock);
-        }
+        private readonly ITerrainLocks _locks;
 
-        public ProgramService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService)
+        private readonly Topo.Model.Cache.DataCache _dataCache;
+
+        public ProgramService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, ITerrainLocks locks, Topo.Model.Cache.DataCache dataCache)
         {
+            _dataCache = dataCache;
+            _locks = locks;
             _storageService = storageService;
             _terrainAPIService = terrainAPIService;
             _memberService = membersService;
@@ -83,8 +83,40 @@ namespace Topo.Services
             }
         }
 
+        public Task<List<Event>?> ListedEventsAsync(string[]? calendarIds, DateTime from, DateTime to, Func<Task<IEnumerable<Event>?>> read)
+        {
+            var calendars = calendarIds == null ? "selected" : string.Join(",", calendarIds.OrderBy(c => c, StringComparer.Ordinal));
+            var key = $"{_storageService.CacheKeyPrefix}|list|{calendars}|{from:yyyy-MM-dd}|{to:yyyy-MM-dd}";
+            return _dataCache.CheckedReadAsync(key, async () =>
+            {
+                var events = (await read())?.ToList();
+                // an event whose entry in the list is new or has changed has what was kept of it dropped, so that it is read again
+                foreach (var listed in events ?? new List<Event>())
+                {
+                    await _terrainAPIService.CheckListedEventAsync(listed);
+                }
+                return events;
+            });
+        }
+
+        public async Task<T> WithCalendarsAsync<T>(string[] calendarIds, Func<Task<T>> read, CancellationToken cancellationToken = default)
+        {
+            using var calendarLock = await _locks.CalendarsAsync(cancellationToken);
+            await SetCalendar(calendarIds);
+            try
+            {
+                return await read();
+            }
+            finally
+            {
+                await ResetCalendar();
+            }
+        }
+
         public async Task<Dictionary<string, string>> GetCalendars()
         {
+            // not while a read has other calendars switched on
+            using var calendarLock = await _locks.CalendarsAsync();
             await ReadCalendars();
             if (_getCalendarsResultModel != null && _getCalendarsResultModel.own_calendars != null)
             {
@@ -160,12 +192,14 @@ namespace Topo.Services
             _switched = false;
         }
 
-        public async Task<List<EventListModel>> GetEventsForDates(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default, Action<string>? progress = null)
+        public async Task<List<EventListModel>> GetEventsForDates(DateTime fromDate, DateTime toDate, string[] calendarIds, CancellationToken cancellationToken = default, Action<string>? progress = null)
         {
             TextInfo myTI = new CultureInfo("en-AU", false).TextInfo;
-            var getEventsResultModel = await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.AddDays(-1), toDate);
-            if (getEventsResultModel != null && getEventsResultModel.results != null)
+            var listed = await ListedEventsAsync(calendarIds, fromDate.AddDays(-1), toDate, async () => (await WithCalendarsAsync(calendarIds,
+                () => _terrainAPIService.GetEventsAsync(GetUser(), fromDate.AddDays(-1), toDate), cancellationToken))?.results);
+            if (listed != null)
             {
+                var getEventsResultModel = new GetEventsResultModel { results = listed.ToArray() };
                 var eventList = new List<EventListModel>();
                 // The list has no organisers, leads or assists, so each event is read for those. They are read a few at a time
                 // instead of one after another, and come back in the order the events are listed.
@@ -234,8 +268,13 @@ namespace Topo.Services
         // The unit's events between two days, as Terrain returns them for the calendars currently selected on the account
         public async Task<List<AwardEventChoice>> GetEventChoices(DateTime fromDate, DateTime toDate, string unitId)
         {
-            var events = await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.Date.AddDays(-1), toDate.Date.AddDays(1));
-            return AwardEventChoice.ForUnit(events?.results ?? new Event[0], unitId);
+            var listed = await ListedEventsAsync(null, fromDate.Date.AddDays(-1), toDate.Date.AddDays(1), async () =>
+            {
+                // not while another read has other calendars switched on
+                using var calendarLock = await _locks.CalendarsAsync();
+                return (await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.Date.AddDays(-1), toDate.Date.AddDays(1)))?.results;
+            });
+            return AwardEventChoice.ForUnit(listed?.ToArray() ?? new Event[0], unitId);
         }
 
         public async Task<HashSet<string>> GetAttendedMemberIds(string eventId)
@@ -419,17 +458,9 @@ namespace Topo.Services
         // switched on while they are read, and the calendars are put back as they were
         private async Task<GetEventsResultModel?> GetUnitEventsAsync(string unitId, DateTime from, DateTime to)
         {
-            // what is on now is what gets put back, so it is read first
-            await GetCalendars();
-            await SetCalendar(unitId);
-            try
-            {
-                return await _terrainAPIService.GetEventsAsync(GetUser(), from, to);
-            }
-            finally
-            {
-                await ResetCalendar();
-            }
+            var listed = await ListedEventsAsync(new[] { unitId }, from, to, async () => (await WithCalendarsAsync(new[] { unitId },
+                () => _terrainAPIService.GetEventsAsync(GetUser(), from, to)))?.results);
+            return listed == null ? null : new GetEventsResultModel { results = listed.ToArray() };
         }
 
         // Terrain's events API does not take a minimum date, so "all of the unit's history" starts well before Terrain existed
@@ -438,16 +469,18 @@ namespace Topo.Services
         public async Task<List<ProgramIdeaItemModel>?> GetProgramIdeas(DateTime fromDate, DateTime? highlightFromDate, string[] selectedCalendars)
         {
             TextInfo myTI = new CultureInfo("en-AU", false).TextInfo;
-            await SetCalendar(selectedCalendars);
             // Matches GetEventsForDates' own fromDate.AddDays(-1) above - without the day of buffer,
             // an event right at the lookback boundary can be silently excluded.
-            var getEventsResultModel = await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.AddDays(-1), DateTime.Now);
-            await ResetCalendar();
+            var listedEvents = await ListedEventsAsync(selectedCalendars, fromDate.AddDays(-1), DateTime.Now, async () => (await WithCalendarsAsync(selectedCalendars,
+                () => _terrainAPIService.GetEventsAsync(GetUser(), fromDate.AddDays(-1), DateTime.Now)))?.results);
+            var getEventsResultModel = listedEvents == null ? null : new GetEventsResultModel { results = listedEvents.ToArray() };
 
             // null (not an empty list) distinguishes "the request failed" from "genuinely no matches",
             // since TerrainAPIService swallows request failures and returns a null result model.
             if (getEventsResultModel == null || getEventsResultModel.results == null)
+            {
                 return null;
+            }
 
             // Only the four SIA challenge areas get a sheet/section in the report (matching the other
             // reports' convention) - filtering here too keeps the on-page list consistent with what
@@ -477,10 +510,7 @@ namespace Topo.Services
         {
             var attendanceReport = new AttendanceReportModel();
             var attendanceReportItems = new List<AttendanceReportItemModel>();
-            await SetCalendar(selectedCalendars);
-
-            var programEvents = await GetEventsForDates(fromDate, toDate);
-            await ResetCalendar();
+            var programEvents = await GetEventsForDates(fromDate, toDate, selectedCalendars);
             foreach (var programEvent in programEvents.OrderBy(pe => pe.StartDateTime))
             {
                 var eventListModel = await GetAttendanceForEvent(programEvent.Id);
