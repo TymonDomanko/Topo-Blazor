@@ -13,9 +13,9 @@
 }
 
 @code {
-    // signing out leaves IsYouthMember as it was, so it only counts while signed in
+    // signing out leaves the role as it was, so it only counts while signed in. Both youth roles get the youth help.
     private string? HelpUrl => HelpPages.UrlFor(_navigation.ToBaseRelativePath(_navigation.Uri),
-        _storageService.IsAuthenticated && _storageService.IsYouthMember);
+        _storageService.IsAuthenticated && !_storageService.IsLeader);
 
     protected override void OnInitialized()
     {
