@@ -63,6 +63,7 @@ namespace Topo.Services
         public Task<Topo.Model.AdditionalAwards.GetUnitAchievementsResultModel> GetAdditionalAwardResultsForMember(string memberId);
         public Task<GetMemberAchievementsResultModel> GetAllAchievementsForMember(string memberId);
         public Task<List<GroupUnit>> GetGroupUnitsAsync(string groupId);
+        public Task<List<GroupMember>> GetGroupMembersAsync(string groupId);
         public Task<UnitPatrolModel[]?> GetUnitPatrolsAsync(string unitId);
         public Task<(TerrainWriteResult result, string patrolId)> CreatePatrolAsync(string groupId, string unitId, string patrolName);
         public Task<TerrainWriteResult> PutPatrolMemberAsync(string groupId, string patrolId, string memberId, string duty);
@@ -640,7 +641,6 @@ namespace Topo.Services
             return achievementsResultModel ?? new GetMemberAchievementsResultModel();
         }
 
-        // The units of a group, named. Only works for groups the user belongs to (other groups give 403).
         // The unit's patrols (id and name), needed to say which patrol a member goes into. Null if Terrain couldn't be read.
         public async Task<UnitPatrolModel[]?> GetUnitPatrolsAsync(string unitId)
         {
@@ -696,6 +696,7 @@ namespace Topo.Services
             }
         }
 
+        // The units of a group, named. Only works for groups the user belongs to (other groups give 403).
         public async Task<List<GroupUnit>> GetGroupUnitsAsync(string groupId)
         {
             await RefreshTokenAsync();

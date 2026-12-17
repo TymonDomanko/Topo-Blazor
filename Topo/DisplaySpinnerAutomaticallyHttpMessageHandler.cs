@@ -16,6 +16,7 @@ namespace Topo
                 return await base.SendAsync(request, cancellationToken);
             }
 
+            _spinnerService.Show();
             try
             {
                 return await base.SendAsync(request, cancellationToken);
