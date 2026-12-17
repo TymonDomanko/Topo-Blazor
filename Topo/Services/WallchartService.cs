@@ -35,10 +35,13 @@ namespace Topo.Services
             if (cachedWallchartItems != null)
             {
                 // Update cache member name
+                var cachedNames = await _membersService.GetDisplayNamesAsync(selectedUnitId);
                 foreach (var item in cachedWallchartItems)
                 {
-                    var member = members.Where(m => m.id == item.MemberId).FirstOrDefault();
-                    item.MemberName = $"{member?.first_name} {_membersService.GetMemberLastName(selectedUnitId, item.MemberId).Result}";
+                    if (cachedNames.TryGetValue(item.MemberId, out var cachedName))
+                    {
+                        item.MemberName = cachedName;
+                    }
                 }
                 return cachedWallchartItems;
             }
@@ -94,6 +97,7 @@ namespace Topo.Services
             var peakAwardByMember = peakAwardRead.Result.results.ToLookup(r => r.member_id);
 
             var wallchartItems = new List<WallchartItemModel>();
+            var names = await _membersService.GetDisplayNamesAsync(selectedUnitId);
             foreach (var member in youth)
             {
                 var wallchartItem = new WallchartItemModel();
@@ -194,7 +198,7 @@ namespace Topo.Services
                 wallchartItem.OASStageProgressions = AchievementSelection.OasProgressions(oasResults, _storageService.Section, includeApproved: false);
                 // Member
                 wallchartItem.MemberId = member.id;
-                wallchartItem.MemberName = $"{member.first_name} {_membersService.GetMemberLastName(selectedUnitId, member.id).Result}";
+                wallchartItem.MemberName = names.TryGetValue(member.id, out var memberName) ? memberName : member.first_name;
                 wallchartItem.MemberPatrol = member.patrol_name;
                 wallchartItem.IntroToScouting = IntroDate(AchievementSelection.LatestAwardedIntro(introScoutingByMember[member.id]));
                 wallchartItem.IntroToSection = IntroDate(AchievementSelection.LatestAwardedIntro(introSectionByMember[member.id], _storageService.Section));
