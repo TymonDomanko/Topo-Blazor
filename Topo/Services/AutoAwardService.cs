@@ -134,16 +134,15 @@ namespace Topo.Services
                 await SaveAsync();
             }
             Changed?.Invoke();
-            using var cancel = new CancellationTokenSource();
             try
             {
                 // Everything inside here is background work: no spinner, and not counted as the leader using Topo
                 using (_activityMonitor.EnterBackground())
                 {
-                    var pacing = new MonitorPacing(_activityMonitor, cancel.Token);
+                    var pacing = new MonitorPacing(_activityMonitor);
                     if (logbooksDue)
                     {
-                        var result = await _checkService.ScanAsync(_storageService.Units.Keys.ToList(), null, pacing);
+                        var result = await _checkService.ScanAsync(_storageService.Units.Keys.ToList(), pacing);
                         if (result.Stopped)
                         {
                             Settings.LastSummary = "Paused because Topo was in use; it will try again shortly.";

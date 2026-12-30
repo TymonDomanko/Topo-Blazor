@@ -42,8 +42,8 @@ namespace Topo.Services
         // Terrain has no record of, with the day each was earned. The one thing it writes is the lower levels of a kind when a higher level is
         // already recorded in Terrain (those were awarded too), dated the day the logbook says it was earned but never later than that higher
         // level (that level's day when the logbook cannot say). A Scout in more than one unit is checked once.
-        // With pacing (the background run) it waits for a gap before each Scout and stops at once if a page needs Terrain.
-        Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null);
+        // It waits for a gap before each Scout and stops at once if a page needs Terrain.
+        Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, ICheckPacing pacing);
         // What to hand over for the unit's Scouts: the last scan's findings, against Terrain's records as they are now (so one that has been
         // recorded since is no longer listed). Empty until a scan has run.
         Task<List<AwardRow>> PendingAsync(string unitId);
@@ -97,7 +97,7 @@ namespace Topo.Services
             return _cache;
         }
 
-        public async Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null)
+        public async Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, ICheckPacing pacing)
         {
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
@@ -117,7 +117,6 @@ namespace Topo.Services
                     {
                         youth.Add(member);
                     }
-                progress?.Invoke($"Terrain's award records for {unitName}");
                 recordDates[unitId] = RecordDays((await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results);
                 terrainRecords.UnionWith(recordDates[unitId].Keys);
             }
@@ -132,14 +131,10 @@ namespace Topo.Services
                 {
                     continue;
                 }
-                progress?.Invoke($"Recording lower levels for {unitOf.Values.First(u => u.id == unitId).name}");
                 try
                 {
-                    var earned = await EarnedDaysAsync(lowerLevels, tiers, youth, progress, pacing);
-                    if (pacing != null)
-                    {
-                        await pacing.WaitForGapAsync();
-                    }
+                    var earned = await EarnedDaysAsync(lowerLevels, tiers, youth, pacing);
+                    await pacing.WaitForGapAsync();
                     // Read again just before writing: Terrain adds a record every time, so only what is still missing now is written
                     var fresh = RecordDays((await _terrainAPIService.GetUnitAdditionalAwardAchievements(unitId)).results);
                     var items = AwardCheckRows.LowerLevels(tiers, fresh, scouts, earned).Select(l => (l.memberId, l.tier.Id, l.day)).ToList();
@@ -170,90 +165,75 @@ namespace Topo.Services
             // each Scout is read in a gap between the leader's own requests, and the profile is handed back at once if a page needs Terrain.
             var totals = new List<MemberTotals>();
             var entriesByMember = new Dictionary<string, List<LogbookAwardEntry>>();
-            try
+            foreach (var member in youth)
             {
-                for (var i = 0; i < youth.Count; i++)
+                try
                 {
-                    var member = youth[i];
-                    progress?.Invoke($"{Name(member)} ({i + 1} of {youth.Count})");
+                    // Read earlier in this visit by a run that was stopped, and still fresh enough
+                    if (_readCache.TryGetValue(member.id, out var cached) && DateTime.UtcNow - cached.readAt < CacheFor
+                        && (cached.entries != null || AwardCheckRows.Missing(new[] { cached.totals }, tiers, terrainRecords).Count == 0))
+                    {
+                        totals.Add(cached.totals);
+                        if (cached.entries != null)
+                        {
+                            entriesByMember[member.id] = cached.entries;
+                        }
+                        result.MembersChecked++;
+                        continue;
+                    }
+
+                    await pacing.WaitForGapAsync();
+                    // only one Scout's profile can be assumed at a time, across pages and tabs
+                    using var profileLock = await _locks.ProfileAsync();
                     try
                     {
-                        // Read earlier in this visit by a run that was stopped, and still fresh enough
-                        if (pacing != null && _readCache.TryGetValue(member.id, out var cached) && DateTime.UtcNow - cached.readAt < CacheFor
-                            && (cached.entries != null || AwardCheckRows.Missing(new[] { cached.totals }, tiers, terrainRecords).Count == 0))
+                        // Said before it is asked for, so a page's request made while Terrain is answering is held too
+                        pacing.ProfileTakenOn();
+                        await _terrainAPIService.AssumeProfile(member.id);
+                        pacing.ThrowIfPageNeedsTerrain();
+                        var metrics = await _terrainAPIService.GetMemberLogbookMetrics(member.id);
+                        var memberTotals = new MemberTotals
                         {
-                            totals.Add(cached.totals);
-                            if (cached.entries != null)
-                            {
-                                entriesByMember[member.id] = cached.entries;
-                            }
-                            result.MembersChecked++;
-                            continue;
-                        }
-
-                        if (pacing != null)
+                            MemberId = member.id,
+                            Name = Name(member),
+                            Nights = metrics.results.FirstOrDefault(r => r.name == "total_nights_camped")?.value ?? 0,
+                            Kilometres = (metrics.results.FirstOrDefault(r => r.name == "total_distance_hiked")?.value ?? 0) / 1000.0
+                        };
+                        // The entries are only read for a Scout who has something to hand over
+                        List<LogbookAwardEntry>? entries = null;
+                        if (AwardCheckRows.Missing(new[] { memberTotals }, tiers, terrainRecords).Count > 0)
                         {
-                            await pacing.WaitForGapAsync();
+                            entries = await ReadEntriesAsync(member.id, pacing);
                         }
-                        // only one Scout's profile can be assumed at a time, across pages and tabs
-                        using var profileLock = await _locks.ProfileAsync();
+                        totals.Add(memberTotals);
+                        if (entries != null)
+                        {
+                            entriesByMember[member.id] = entries;
+                        }
+                        _readCache[member.id] = (memberTotals, entries, DateTime.UtcNow);
+                        result.MembersChecked++;
+                    }
+                    finally
+                    {
+                        // Handed back straight away, whatever happened, so a page's next request is the leader's own
                         try
                         {
-                            await _terrainAPIService.AssumeProfile(member.id);
-                            pacing?.ProfileTakenOn();
-                            pacing?.ThrowIfPageNeedsTerrain();
-                            var metrics = await _terrainAPIService.GetMemberLogbookMetrics(member.id);
-                            var memberTotals = new MemberTotals
-                            {
-                                MemberId = member.id,
-                                Name = Name(member),
-                                Nights = metrics.results.FirstOrDefault(r => r.name == "total_nights_camped")?.value ?? 0,
-                                Kilometres = (metrics.results.FirstOrDefault(r => r.name == "total_distance_hiked")?.value ?? 0) / 1000.0
-                            };
-                            // The entries are only read for a Scout who has something to hand over
-                            List<LogbookAwardEntry>? entries = null;
-                            if (AwardCheckRows.Missing(new[] { memberTotals }, tiers, terrainRecords).Count > 0)
-                            {
-                                entries = await ReadEntriesAsync(member.id, pacing);
-                            }
-                            totals.Add(memberTotals);
-                            if (entries != null)
-                            {
-                                entriesByMember[member.id] = entries;
-                            }
-                            if (pacing != null)
-                            {
-                                _readCache[member.id] = (memberTotals, entries, DateTime.UtcNow);
-                            }
-                            result.MembersChecked++;
+                            await _terrainAPIService.RevokeAssumedProfiles();
                         }
                         finally
                         {
-                            // Handed back straight away, whatever happened, so a page's next request is the leader's own
-                            if (pacing != null)
-                            {
-                                await _terrainAPIService.RevokeAssumedProfiles();
-                                pacing.ProfileReturned();
-                            }
+                            pacing.ProfileReturned();
                         }
                     }
-                    catch (OperationCanceledException)
-                    {
-                        result.Stopped = true;
-                        break;
-                    }
-                    catch (Exception)
-                    {
-                        result.MembersNotRead.Add(Name(member));
-                    }
                 }
-            }
-            finally
-            {
-                // not while a page has a Scout's profile taken on for its own reading
-                using (await _locks.ProfileAsync())
+                catch (OperationCanceledException)
                 {
-                    await _terrainAPIService.RevokeAssumedProfiles();
+                    result.Stopped = true;
+                    break;
+                }
+                catch (Exception)
+                {
+                    result.MembersNotRead.Add(Name(member));
                 }
             }
             if (result.Stopped)
@@ -438,24 +418,20 @@ namespace Topo.Services
         // The day the logbook says each lower level was earned (member|award -> day), for the Scouts who have one to record. One profile at a
         // time, handed back straight away. A Scout whose logbook cannot be read, or cannot say, is left out and takes the higher level's day.
         private async Task<Dictionary<string, DateTime>> EarnedDaysAsync(List<(string memberId, AwardTier tier, DateTime day)> lowerLevels, IReadOnlyList<AwardTier> tiers,
-            IReadOnlyList<MemberListModel> youth, Action<string>? progress, ICheckPacing? pacing)
+            IReadOnlyList<MemberListModel> youth, ICheckPacing pacing)
         {
             var earned = new Dictionary<string, DateTime>();
             foreach (var scout in lowerLevels.GroupBy(l => l.memberId))
             {
                 var member = youth.First(m => m.id == scout.Key);
-                progress?.Invoke($"{Name(member)}'s logbook, for the day each lower level was earned");
-                if (pacing != null)
-                {
-                    await pacing.WaitForGapAsync();
-                }
+                await pacing.WaitForGapAsync();
                 // only one Scout's profile can be assumed at a time, across pages and tabs
                 using var profileLock = await _locks.ProfileAsync();
                 try
                 {
+                    pacing.ProfileTakenOn();
                     await _terrainAPIService.AssumeProfile(member.id);
-                    pacing?.ProfileTakenOn();
-                    pacing?.ThrowIfPageNeedsTerrain();
+                    pacing.ThrowIfPageNeedsTerrain();
                     var metrics = await _terrainAPIService.GetMemberLogbookMetrics(member.id);
                     var nights = metrics.results.FirstOrDefault(r => r.name == "total_nights_camped")?.value ?? 0;
                     var kilometres = (metrics.results.FirstOrDefault(r => r.name == "total_distance_hiked")?.value ?? 0) / 1000.0;
@@ -477,8 +453,14 @@ namespace Topo.Services
                 }
                 finally
                 {
-                    await _terrainAPIService.RevokeAssumedProfiles();
-                    pacing?.ProfileReturned();
+                    try
+                    {
+                        await _terrainAPIService.RevokeAssumedProfiles();
+                    }
+                    finally
+                    {
+                        pacing.ProfileReturned();
+                    }
                 }
             }
             return earned;
@@ -492,13 +474,13 @@ namespace Topo.Services
                 .Select(r => r.member_id + "|" + r.achievement_meta.additional_award_id).ToHashSet();
 
         // Reads every logbook entry of the Scout whose profile is taken on, reduced to what counts toward the two awards
-        private async Task<List<LogbookAwardEntry>> ReadEntriesAsync(string memberId, ICheckPacing? pacing = null)
+        private async Task<List<LogbookAwardEntry>> ReadEntriesAsync(string memberId, ICheckPacing pacing)
         {
             var entries = new List<LogbookAwardEntry>();
             var summary = await _terrainAPIService.GetMemberLogbookSummary(memberId);
             foreach (var item in summary?.results ?? new Topo.Model.Logbook.Result[0])
             {
-                pacing?.ThrowIfPageNeedsTerrain();
+                pacing.ThrowIfPageNeedsTerrain();
                 var detail = await _terrainAPIService.GetMemberLogbookDetail(memberId, item.id);
                 if (detail == null)
                 {

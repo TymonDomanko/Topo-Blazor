@@ -100,6 +100,9 @@ namespace Topo.Controller
             Shown = null;
             Selection = null;
             LoadError = null;
+            _page.Cancel();
+            // What was awarded in the unit before says nothing about this one
+            LastResult = null;
             if (!string.IsNullOrEmpty(UnitId))
             {
                 await RefreshClick();

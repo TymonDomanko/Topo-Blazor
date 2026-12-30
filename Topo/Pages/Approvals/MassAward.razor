@@ -30,6 +30,41 @@
 {
     <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Progress="@_page.Progress" />
 }
+
+@* Outside the list, so it still shows when the last pending award has gone through and nothing is left to list *@
+@if (!IsAwarding && LastResult != null && LastResult.Outcomes.Count > 0)
+{
+    <div class="card mb-3" id="result">
+        <div class="card-body">
+            <h5 class="card-title">@LastResult.Done.Count of @LastResult.Outcomes.Count awarded</h5>
+            @if (LastResult.Done.Count > 0)
+            {
+                <p class="mb-1">Awarded:</p>
+                <ul>
+                    @foreach (var done in LastResult.Done)
+                    {
+                        <li>@done.Award.Item.MemberName: @done.Award.Item.AchievementName</li>
+                    }
+                </ul>
+                @if (StillListed > 0)
+                {
+                    <p class="text-muted">Terrain still lists @StillListed of these as pending; it may need another leader.</p>
+                }
+            }
+            @if (LastResult.Failed.Count > 0)
+            {
+                <p class="mb-1 text-danger">Not awarded (they are still ticked, so you can try them again):</p>
+                <ul>
+                    @foreach (var failed in LastResult.Failed)
+                    {
+                        <li>@failed.Award.Item.MemberName: @failed.Award.Item.AchievementName: @failed.Error</li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+}
+
 @if (IsLoading)
 {
     <p>Reading the pending awards from Terrain...</p>
@@ -120,8 +155,10 @@ else
                     @foreach (var person in Shown.People)
                     {
                         var theirs = chosen.Where(a => a.Item.MemberId == person.MemberId).ToList();
-                        if (theirs.Count == 0) continue;
-                        <li><strong>@person.Name</strong>: @string.Join(", ", theirs.Select(a => a.Item.AchievementName))</li>
+                        if (theirs.Count > 0)
+                        {
+                            <li><strong>@person.Name</strong>: @string.Join(", ", theirs.Select(a => a.Item.AchievementName))</li>
+                        }
                     }
                 </ul>
                 <p class="mb-1">Please make sure these achievements have been awarded in a Scouts ceremony first.</p>
@@ -143,38 +180,6 @@ else
     @if (IsAwarding)
     {
         <div class="alert alert-info" id="awarding">Awarding... @AwardsTried of @AwardsToSend sent. Please wait.</div>
-    }
-    else if (LastResult != null && LastResult.Outcomes.Count > 0)
-    {
-        <div class="card mb-3" id="result">
-            <div class="card-body">
-                <h5 class="card-title">@LastResult.Done.Count of @LastResult.Outcomes.Count awarded</h5>
-                @if (LastResult.Done.Count > 0)
-                {
-                    <p class="mb-1">Awarded:</p>
-                    <ul>
-                        @foreach (var done in LastResult.Done)
-                        {
-                            <li>@done.Award.Item.MemberName: @done.Award.Item.AchievementName</li>
-                        }
-                    </ul>
-                    @if (StillListed > 0)
-                    {
-                        <p class="text-muted">Terrain still lists @StillListed of these as pending; it may need another leader.</p>
-                    }
-                }
-                @if (LastResult.Failed.Count > 0)
-                {
-                    <p class="mb-1 text-danger">Not awarded (they are still ticked, so you can try them again):</p>
-                    <ul>
-                        @foreach (var failed in LastResult.Failed)
-                        {
-                            <li>@failed.Award.Item.MemberName: @failed.Award.Item.AchievementName: @failed.Error</li>
-                        }
-                    </ul>
-                }
-            </div>
-        </div>
     }
 
     @if (Shown.People.Count == 0)

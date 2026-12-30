@@ -1,7 +1,7 @@
 namespace Topo.Model.AdditionalAwards
 {
     // How the logbook check behaves when it runs in the background: it waits for a gap between the leader's own requests before each
-    // Scout, and stops at once, handing the Scout's profile back, if a page needs Terrain. The check on the page itself passes none.
+    // Scout, and stops at once, handing the Scout's profile back, if a page needs Terrain.
     public interface ICheckPacing
     {
         // Waits for a gap before the next Scout; throws OperationCanceledException if the run is cancelled
