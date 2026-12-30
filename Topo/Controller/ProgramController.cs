@@ -5,6 +5,7 @@ using Newtonsoft.Json;
 using Topo.Model.Common;
 using Topo.Model.Program;
 using Topo.Model.ReportGeneration;
+using Topo.Model.Cache;
 using Topo.Services;
 
 namespace Topo.Controller
@@ -41,13 +42,23 @@ namespace Topo.Controller
             DateParseHandling = DateParseHandling.None
         };
 
-        public bool Loading;
-        public string Progress = "";
+        // Loading and reading again through the data cache
+        public PageLoad _page = new PageLoad();
+        public bool Loading => _page.Loading;
+        public string Progress => _page.Progress;
+        public string ErrorMessage = "";
         private bool _select2Bound;
         private DotNetObjectReference<ProgramController>? _selfReference;
         // The calendar is read again a moment after the calendars or dates change, rather than from a button
         private readonly AutoRun _auto = new AutoRun();
         private const int DateDelayMilliseconds = 800;
+        // Reads the events again, leaving those on show until the new ones are in
+        internal async Task RefreshClick()
+        {
+            ErrorMessage = "";
+            await _page.RefreshAsync(ReadEvents(), Show);
+            ShowFailure();
+        }
 
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
@@ -68,6 +79,7 @@ namespace Topo.Controller
         public void Dispose()
         {
             _auto.Dispose();
+            _page.Dispose();
             _selfReference?.Dispose();
         }
 
@@ -79,8 +91,7 @@ namespace Topo.Controller
             {
                 _auto.Stop();
                 model.Events = null;
-                Loading = false;
-                Progress = "";
+                _page.Cancel();
                 StateHasChanged();
                 return;
             }
@@ -102,6 +113,7 @@ namespace Topo.Controller
             if (!_storageService.IsAuthenticated)
                 NavigationManager.NavigateTo("index");
 
+            _page.Changed = () => InvokeAsync(StateHasChanged);
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units;
             var calendars = await _programService.GetCalendars();
@@ -143,39 +155,46 @@ namespace Topo.Controller
             return true;
         }
 
-        // Reads the events of the chosen calendars. A read that has been overtaken by a newer change stops, and leaves the page to the newer one.
+        // Shows the events of the chosen calendars: from the data cache first, then from Terrain. A read that has been overtaken by a newer
+        // change stops, and leaves the page to the newer one.
         private async Task LoadEvents(CancellationToken cancellationToken)
         {
             model.DateErrorMessage = "";
+            ErrorMessage = "";
             if (model.CalendarSearchToDate < model.CalendarSearchFromDate)
             {
                 model.DateErrorMessage = "The search to date must be after the search from date.";
+                _page.Cancel();
                 model.Events = null;
                 return;
             }
 
-            Loading = true;
-            await _programService.SetCalendar(model.SelectedCalendars);
-            try
+            using var overtaken = cancellationToken.Register(_page.Cancel);
+            await _page.LoadAsync(ReadEvents(), Show);
+            ShowFailure();
+        }
+
+        private Func<Action<string>, CancellationToken, Task<List<EventListModel>>> ReadEvents()
+        {
+            var from = model.CalendarSearchFromDate;
+            var to = model.CalendarSearchToDate;
+            var calendars = model.SelectedCalendars;
+            return (progress, cancellationToken) => _programService.GetEventsForDates(from, to, calendars, cancellationToken, progress);
+        }
+
+        private void Show(List<EventListModel> events) => model.Events = events.OrderBy(e => e.StartDateTime).ToList();
+
+        private void ShowFailure()
+        {
+            if (_page.Failed)
             {
-                var events = await _programService.GetEventsForDates(model.CalendarSearchFromDate, model.CalendarSearchToDate, cancellationToken,
-                    step => { if (!cancellationToken.IsCancellationRequested) { Progress = step; InvokeAsync(StateHasChanged); } });
-                cancellationToken.ThrowIfCancellationRequested();
-                model.Events = events.OrderBy(e => e.StartDateTime).ToList();
-            }
-            finally
-            {
-                await _programService.ResetCalendar();
-                if (!cancellationToken.IsCancellationRequested)
-                {
-                    Loading = false;
-                    Progress = "";
-                }
+                ErrorMessage = "Couldn't read the events from Terrain.";
             }
         }
 
         internal async Task EventAttendanceClick(string eventId)
         {
+            using var scope = CacheScope.Begin(CacheMode.Fresh);
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
@@ -210,6 +229,7 @@ namespace Topo.Controller
 
         private async Task<byte[]> AttendanceReport(OutputType outputType = OutputType.PDF)
         {
+            using var scope = CacheScope.Begin(CacheMode.Fresh);
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
