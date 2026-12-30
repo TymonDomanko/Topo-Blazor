@@ -6,6 +6,7 @@ namespace Topo.Model.Index
     {
         public bool IsAuthenticated { get; set; }
         public bool IsPlainYouth { get; set; }
+        public bool IsLeader { get; set; }
         public string Email { get; set; } = string.Empty;
         public string FullName { get; set; } = string.Empty;
 

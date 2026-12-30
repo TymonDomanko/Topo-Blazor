@@ -17,6 +17,9 @@ namespace Topo.Controller
         public IProgressService _progressService { get; set; }
 
         [Inject]
+        public IMembersService _membersService { get; set; }
+
+        [Inject]
         public StorageService _storageService { get; set; }
 
         [Inject]
@@ -34,6 +37,9 @@ namespace Topo.Controller
         [Parameter]
         public string MemberId { get; set; }
 
+        // Someone else's page, opened from a link by a youth. Terrain won't let them read it, so it would come up blank.
+        public bool NotAllowed;
+
         public ProgressDetailsPageViewModel model = new ProgressDetailsPageViewModel();
         // Loading and reading again through the data cache
         public PageLoad _page = new PageLoad();
@@ -43,6 +49,16 @@ namespace Topo.Controller
         {
             if (!_storageService.IsAuthenticated)
                 NavigationManager.NavigateTo("index");
+
+            if (_storageService.IsAuthenticated && !_storageService.IsLeader)
+            {
+                var own = await _membersService.GetMembersOrOnlyMeAsync(_storageService.UnitId);
+                if (!own.Any(m => m.id == MemberId))
+                {
+                    NotAllowed = true;
+                    return;
+                }
+            }
 
             _page.Changed = () => InvokeAsync(StateHasChanged);
             // what the data cache holds shows at once, and is read again behind the page when it is more than a day old

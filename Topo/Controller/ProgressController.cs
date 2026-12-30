@@ -82,8 +82,9 @@ namespace Topo.Controller
             ShowFailure();
         }
 
+        // Terrain only lets a youth read their own record, so a Unit Council youth is not offered the rest of the unit
         private Func<Action<string>, CancellationToken, Task<List<MemberListModel>>> ReadMembers(string unitId) =>
-            (progress, token) => _membersService.GetMembersAsync(unitId);
+            (progress, token) => _membersService.GetMembersOrOnlyMeAsync(unitId);
 
         private void Show(List<MemberListModel> allMembers) =>
             model.Members = allMembers.Where(m => m.isAdultLeader == 0).OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();

@@ -1,4 +1,4 @@
-@* What Topo is and what each part of the menu is for, grouped as the menu is. *@
+@* What Topo is and what each part of the menu is for, grouped as the menu is. A Unit Council youth is only told about the pages in their own menu. *@
 <div class="mb-3 row">
     <p class="lead">
         Terrain is Scouts Australia's online system for looking after your members, program and achievements.
@@ -25,9 +25,18 @@
         <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="oasprogress">OAS Progress</NavLink></div><div class="col-sm-9">Print the Outdoor Adventure Skill stage worksheets.</div></div>
         <div class="row mb-1"><div class="col-sm-3"><NavLink href="milestone">Milestone</NavLink></div><div class="col-sm-9">Print the Milestone summary report.</div></div>
         <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="milestoneprogress">Milestone Progress</NavLink></div><div class="col-sm-9">Print a page for each Scout ready for a milestone: their counts, the events that counted and their review.</div></div>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="awards">Additional Awards</NavLink></div><div class="col-sm-9">Print the Additional Awards report.</div></div>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="logbook">Logbook</NavLink></div><div class="col-sm-9">See and print each Scout's Logbook entries, and the Logbook summary.</div></div>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="progress/progress">Personal Progress</NavLink></div><div class="col-sm-9">Print one Scout's progress.</div></div>
+        @if (IsLeader)
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="awards">Additional Awards</NavLink></div><div class="col-sm-9">Print the Additional Awards report.</div></div>
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="logbook">Logbook</NavLink></div><div class="col-sm-9">See and print each Scout's Logbook entries, and the Logbook summary.</div></div>
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="progress/progress">Personal Progress</NavLink></div><div class="col-sm-9">Print one Scout's progress.</div></div>
+        }
+        else
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="awards">Additional Awards</NavLink></div><div class="col-sm-9">Print your own Additional Awards report.</div></div>
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="logbook">Logbook</NavLink></div><div class="col-sm-9">See and print your own Logbook entries, and your Logbook summary.</div></div>
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="progress/progress">Personal Progress</NavLink></div><div class="col-sm-9">Print your own progress.</div></div>
+        }
     </div>
 
     <div class="mb-3">
@@ -62,16 +71,30 @@
         <div class="row mb-1"><div class="col-sm-3"><NavLink href="wallchart">Wallchart</NavLink></div><div class="col-sm-9">Print the Wallchart: every Scout's progress on one chart.</div></div>
         <div class="row mb-1"><div class="col-sm-3"><NavLink href="readytosubmit">Ready to Submit</NavLink></div><div class="col-sm-9">See which badges are 100% complete but not yet sent for review.</div></div>
         <div class="row mb-1"><div class="col-sm-3"><NavLink href="sectionreport">Section/Group Report</NavLink></div><div class="col-sm-9">Print a report on a section or the whole group for a period, for the group and district.</div></div>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="scoutinghistory/unit">Unit History</NavLink></div><div class="col-sm-9">A unit's totals over a period: members, badges, nights camped, hours.</div></div>
-        <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="scoutinghistory/member">Scouting History</NavLink></div><div class="col-sm-9">A Scout's whole history across sections.</div></div>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="badgeorder">Badge Order</NavLink></div><div class="col-sm-9">Fill a cart at the Scout Shop with the badges awarded since your last order.</div></div>
+        @if (IsLeader)
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="scoutinghistory/unit">Unit History</NavLink></div><div class="col-sm-9">A unit's totals over a period: members, badges, nights camped, hours.</div></div>
+            <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="scoutinghistory/member">Scouting History</NavLink></div><div class="col-sm-9">A Scout's whole history across sections.</div></div>
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="badgeorder">Badge Order</NavLink></div><div class="col-sm-9">Fill a cart at the Scout Shop with the badges awarded since your last order.</div></div>
+        }
+        else
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="scoutinghistory/member">Scouting History</NavLink></div><div class="col-sm-9">Your own whole history across sections.</div></div>
+        }
     </div>
 
     <div class="mb-3">
         <h4>Settings</h4>
         <p class="text-muted">Looking after your session.</p>
-        <div class="row mb-1"><div class="col-sm-3"><NavLink href="settings">Settings</NavLink></div><div class="col-sm-9">Turn on the background checks for awards to hand over and years of service.</div></div>
-        <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="logging">Enable Logging</NavLink></div><div class="col-sm-9">Record what Topo asks Terrain, to help track down a problem.</div></div>
+        @if (IsLeader)
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="settings">Settings</NavLink></div><div class="col-sm-9">Turn on the background checks for awards to hand over and years of service.</div></div>
+            <div class="row mb-1"><div class="col-sm-3 ps-4"><NavLink href="logging">Enable Logging</NavLink></div><div class="col-sm-9">Record what Topo asks Terrain, to help track down a problem.</div></div>
+        }
+        else
+        {
+            <div class="row mb-1"><div class="col-sm-3"><NavLink href="settings">Settings</NavLink></div><div class="col-sm-9">Choose what the pages start with: full names, and how a new sign in sheet is set up.</div></div>
+        }
         <div class="row mb-1"><div class="col-sm-3">Logout</div><div class="col-sm-9">Sign out of Topo.</div></div>
     </div>
 }
@@ -79,4 +102,7 @@
 @code {
     [Parameter]
     public bool IsPlainYouth { get; set; }
+
+    [Parameter]
+    public bool IsLeader { get; set; }
 }
