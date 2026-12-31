@@ -443,7 +443,8 @@ namespace Topo.Services
             }
         }
 
-        // The store event can be opened by everyone in the group, so only a record written by an adult leader of one of the leader's units counts
+        // The store event can be opened by everyone in the group, so only a record written by an adult leader of one of the leader's units counts.
+        // A year of service handed over is the exception: it counts whoever wrote it (see BadgeStoreReader)
         private bool IsTrusted(string memberId) => memberId == GetUser() || _trusted.Contains(memberId);
 
         // The unit's youth and the day each one's service in the section began (from the whole unit's records, read once)
