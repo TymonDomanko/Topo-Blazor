@@ -23,6 +23,17 @@ namespace Topo.Model.Login
         public bool unit_council { get; set; }
     }
 
+    // What decided the role, for the Diagnostics page
+    public enum UserRoleReason
+    {
+        AdultLeaderDuty,
+        GroupRoleInNoYouthUnit,
+        // The member's units couldn't be read, so a group role was all there was to go on
+        GroupRoleOnly,
+        OnUnitCouncil,
+        NotOnUnitCouncil
+    }
+
     public static class UserRoles
     {
         private static bool HasGroupLeaderRole(IEnumerable<Profile> profiles) =>
@@ -42,33 +53,37 @@ namespace Topo.Model.Login
         // are youth. A group leader role still counts as an adult when the member is in no unit as a youth (a group leader
         // who isn't in a unit), and is all there is to go on when the member's units couldn't be read.
         // Leaders often have unit-council too, so the adult test comes first.
-        public static UserRole RoleOf(IEnumerable<Profile> profiles, IEnumerable<MemberUnit>? units)
+        public static UserRole RoleOf(IEnumerable<Profile> profiles, IEnumerable<MemberUnit>? units) => Decide(profiles, units).Role;
+
+        public static (UserRole Role, UserRoleReason Reason) Decide(IEnumerable<Profile> profiles, IEnumerable<MemberUnit>? units)
         {
             var profileList = profiles.ToList();
             if (units == null)
             {
                 if (HasGroupLeaderRole(profileList))
                 {
-                    return UserRole.Leader;
+                    return (UserRole.Leader, UserRoleReason.GroupRoleOnly);
                 }
-                return HasUnitCouncilRole(profileList) ? UserRole.UnitCouncilYouth : UserRole.PlainYouth;
+                return HasUnitCouncilRole(profileList)
+                    ? (UserRole.UnitCouncilYouth, UserRoleReason.OnUnitCouncil)
+                    : (UserRole.PlainYouth, UserRoleReason.NotOnUnitCouncil);
             }
 
             var unitList = units.ToList();
             if (unitList.Any(u => u.duty == "adult_leader"))
             {
-                return UserRole.Leader;
+                return (UserRole.Leader, UserRoleReason.AdultLeaderDuty);
             }
             var isYouthInAUnit = unitList.Any(u => u.duty == "member" || u.duty == "unit_leader");
             if (HasGroupLeaderRole(profileList) && !isYouthInAUnit)
             {
-                return UserRole.Leader;
+                return (UserRole.Leader, UserRoleReason.GroupRoleInNoYouthUnit);
             }
             if (unitList.Any(u => u.unit_council) || HasUnitCouncilRole(profileList))
             {
-                return UserRole.UnitCouncilYouth;
+                return (UserRole.UnitCouncilYouth, UserRoleReason.OnUnitCouncil);
             }
-            return UserRole.PlainYouth;
+            return (UserRole.PlainYouth, UserRoleReason.NotOnUnitCouncil);
         }
     }
 }

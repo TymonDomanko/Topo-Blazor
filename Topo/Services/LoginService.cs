@@ -16,6 +16,8 @@ namespace Topo.Services
         public Task PersistSessionAsync();
         public Task<bool> TryRestoreSessionAsync();
         public Task ClearPersistedSessionAsync();
+        // Whether "Remember Me" has kept a sign in in this browser
+        public Task<bool> IsRememberedAsync();
     }
     public class LoginService : ILoginService
     {
@@ -85,7 +87,8 @@ namespace Topo.Services
             {
                 _storageService.MemberName = _storageService.GetProfilesResult.profiles[0].member?.name ?? "";
                 _storageService.GroupName = _storageService.GetProfilesResult.profiles[0].group?.name ?? "";
-                _storageService.Role = UserRoles.RoleOf(_storageService.GetProfilesResult.profiles, await GetOwnUnitsAsync());
+                _storageService.OwnUnits = await GetOwnUnitsAsync();
+                _storageService.Role = UserRoles.RoleOf(_storageService.GetProfilesResult.profiles, _storageService.OwnUnits);
             }
             _storageService.Groups = GetGroups();
             _storageService.GroupId = _storageService.Groups.Count == 1 ? _storageService.Groups.FirstOrDefault().Key : "";
@@ -166,6 +169,8 @@ namespace Topo.Services
                 return false;
             }
         }
+
+        public async Task<bool> IsRememberedAsync() => await _localStorageService.ContainKeyAsync(SessionStorageKey);
 
         public async Task ClearPersistedSessionAsync()
         {

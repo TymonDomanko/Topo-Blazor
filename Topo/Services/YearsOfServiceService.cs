@@ -55,6 +55,8 @@ namespace Topo.Services
         // Where tracking stands, from the last check (or from Terrain itself when refresh is asked for, or when nothing has been kept yet or the
         // last look found no records event)
         Task<YearsOfServiceStatus> StatusAsync(bool refresh = false);
+        // When the background check last finished (null if it has not), from what is kept in this browser: never a call to Terrain
+        Task<DateTime?> LastCheckedAsync();
         // The years of service to hand over for the unit's youth: the anniversaries passed since tracking started that the store has no record of.
         // Worked out from the last check, with no call to Terrain once a check has been made (the first page to ask makes it when none has).
         // Empty when tracking has not been started.
@@ -133,6 +135,8 @@ namespace Topo.Services
                 await SaveCacheAsync();
             }
         }
+
+        public async Task<DateTime?> LastCheckedAsync() => (await LoadCacheAsync()).ScannedAtUtc;
 
         public async Task<bool> IsScanDueAsync() =>
             await IsEnabledAsync() && YearsOfServiceSchedule.IsDue(await LoadCacheAsync(), true, DateTime.UtcNow);

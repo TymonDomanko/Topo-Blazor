@@ -128,6 +128,7 @@ namespace Topo.Services
             CachedMembers = new List<KeyValuePair<string, List<MemberListModel>>>();
             _unitId = "";
             GetProfilesResult = null;
+            OwnUnits = null;
         }
         // What the signed-in person is to Topo, worked out from their Terrain profiles at sign in (see LoginService)
         public UserRole Role
@@ -142,6 +143,9 @@ namespace Topo.Services
                 }
             }
         }
+
+        // The signed-in person's own units with their duty in each, as read at sign in; null when they couldn't be read
+        public MemberUnit[]? OwnUnits { get; set; }
 
         public bool IsLeader => _role == UserRole.Leader;
         public bool IsUnitCouncilYouth => _role == UserRole.UnitCouncilYouth;

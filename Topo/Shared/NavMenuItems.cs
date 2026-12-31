@@ -108,6 +108,7 @@ namespace Topo.Shared
             {
                 new("Settings", "settings", "oi-cog", SubItems: new NavItem[]
                 {
+                    new("Diagnostics", "diagnostics", "oi-pulse"),
                     new("Enable Logging", "logging", "oi-document", NavAudience.Leader,
                         TitleFor: storage => storage.LogToQueue ? "Stop Logging" : "Enable Logging")
                 }),

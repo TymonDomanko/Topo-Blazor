@@ -1,0 +1,156 @@
+@page "/diagnostics"
+@using Topo.Model.Diagnostics
+@inject Topo.Services.StorageService _storageService
+@inject Topo.Services.ILoginService _loginService
+@inject Topo.Services.TestWriteGuard _writeGuard
+@inject Topo.Services.IAutoAwardService _autoAwards
+@inject Topo.Services.IYearsOfServiceService _yearsOfService
+@inject Topo.Model.Cache.DataCache _dataCache
+@inject IJSRuntime JS
+@inject NavigationManager NavigationManager
+@implements IDisposable
+
+@* What Topo knows about the sign in and this browser, to send to someone helping with a problem. Everything comes from what Topo already holds:
+   opening this page asks Terrain for nothing. Keep names, member numbers and tokens off it (see DiagnosticsReport). *@
+
+<PageTitle>Topo / Diagnostics</PageTitle>
+
+<NavTabs />
+
+<div class="mt-3 mb-3 row">
+    <h2>Diagnostics</h2>
+</div>
+
+<p>
+    How Topo sees your sign in and this browser. If you are asked for these details, press Copy details or send a picture of this page.
+    Names (yours, your group's and your units'), member numbers and sign in codes are left off.
+</p>
+
+<div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+    <button type="button" class="btn btn-primary" id="diagnostics-copy" disabled="@(_sections.Count == 0)" @onclick="Copy">Copy details</button>
+    <span role="status" id="diagnostics-message">@_message</span>
+</div>
+
+@foreach (var part in _sections)
+{
+    <h4>@part.Title</h4>
+    <dl class="mb-4">
+        @foreach (var row in part.Rows)
+        {
+            <div class="row border-bottom mx-0 py-2">
+                <dt class="col-sm-4 px-0 fw-normal text-muted">@row.Label</dt>
+                <dd class="col-sm-8 px-0 mb-0">
+                    @foreach (var value in row.Values)
+                    {
+                        <div>@value</div>
+                    }
+                </dd>
+            </div>
+        }
+    </dl>
+}
+
+@code {
+    private IReadOnlyList<DiagnosticsSection> _sections = Array.Empty<DiagnosticsSection>();
+    private string _message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_storageService.IsAuthenticated)
+        {
+            NavigationManager.NavigateTo("index");
+            return;
+        }
+        _autoAwards.Changed += OnAutoChanged;
+        _sections = await BuildAsync();
+    }
+
+    private async Task<IReadOnlyList<DiagnosticsSection>> BuildAsync()
+    {
+        var writes = await _writeGuard.SettingsAsync();
+        var sections = new List<DiagnosticsSection>
+        {
+            DiagnosticsReport.RoleSection(_storageService.GetProfilesResult?.profiles, _storageService.OwnUnits),
+            new("Topo", new DiagnosticsRow[]
+            {
+                new("Version", _storageService.Version),
+                // test build only, with the switches in Settings
+                new("Changes to Terrain", (writes.AllowWrites ? "On" : writes.AllowYearsOfService ? "Off, except years of service" : "Off") + " (test build)")
+            }),
+            new("This browser", new DiagnosticsRow[]
+            {
+                new("Browser", DiagnosticsReport.BrowserText(await UserAgentAsync())),
+                new("Time zone", DiagnosticsReport.TimeZoneText(TimeZoneInfo.Local.Id, TimeZoneInfo.Local.GetUtcOffset(DateTime.Now))),
+                new("Kept data", _dataCache.Enabled ? $"On, {await _dataCache.CountAsync()} items kept" : "Off"),
+                new("Remember Me", await _loginService.IsRememberedAsync() ? "On" : "Off")
+            })
+        };
+        // Background checks and logging are for leaders only, as they are in Settings
+        if (_storageService.IsLeader)
+        {
+            sections.Add(new("Background checks", await BackgroundRowsAsync()));
+            sections.Add(new("Logging", new DiagnosticsRow[] { new("Recording", _storageService.LogToQueue ? "On" : "Off") }));
+        }
+        return sections;
+    }
+
+    private async Task<DiagnosticsRow[]> BackgroundRowsAsync()
+    {
+        // The checks are kept for each group, so there is nothing to say until one is chosen
+        if (string.IsNullOrEmpty(_storageService.GroupId))
+        {
+            return new DiagnosticsRow[] { new("Checks", "No group chosen on the Home page") };
+        }
+        var camper = CheckText(_autoAwards.Settings.Enabled, _autoAwards.Settings.LastRunUtc);
+        // the message itself can name a Scout, so it stays on the Settings page
+        if (!string.IsNullOrEmpty(_autoAwards.Settings.LastError))
+        {
+            camper += ". The last one had a problem: see Settings";
+        }
+        return new DiagnosticsRow[]
+        {
+            new("Camper and Walkabout", camper),
+            new("Years of service", CheckText(await _yearsOfService.IsEnabledAsync(), await _yearsOfService.LastCheckedAsync()))
+        };
+    }
+
+    private static string CheckText(bool enabled, DateTime? lastUtc)
+    {
+        var last = lastUtc.HasValue ? $"last finished {lastUtc.Value.ToLocalTime():dd/MM/yyyy HH:mm}" : "not finished yet";
+        return enabled ? $"On, {last}" : "Off";
+    }
+
+    private async Task<string> UserAgentAsync()
+    {
+        try
+        {
+            return await JS.GetValueAsync<string>("navigator.userAgent");
+        }
+        catch (JSException)
+        {
+            return "";
+        }
+    }
+
+    private async Task Copy()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", DiagnosticsReport.ToText(_sections));
+            _message = "Copied.";
+        }
+        catch (JSException)
+        {
+            _message = "The browser did not allow copying. Send a picture of this page instead.";
+        }
+    }
+
+    // A check that starts or finishes, or whose settings have just been read, while the page is open
+    private void OnAutoChanged() => InvokeAsync(async () =>
+    {
+        _sections = await BuildAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => _autoAwards.Changed -= OnAutoChanged;
+}
