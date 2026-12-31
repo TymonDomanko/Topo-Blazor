@@ -16,6 +16,8 @@ namespace Topo.Model.BadgeStore
         public DateTime RecordedAt { get; set; }
         public string CommentId { get; set; } = "";
         public string EventId { get; set; } = "";
+        // For a unit's last badge order: the badges left out of it, each with the day it is still to be counted from
+        public Dictionary<string, DateTime> Held { get; set; } = new Dictionary<string, DateTime>();
     }
 
     public class BadgeStoreContents
@@ -33,6 +35,7 @@ namespace Topo.Model.BadgeStore
     //
     // Each comment is one JSON object:
     //   {"v":1,"t":"award","m":"<member id>","a":"<award id>","d":"yyyy-MM-dd","p":"yyyy-MM-dd"}   p is optional
+    //   An award may also carry "h":{"<badge>":"yyyy-MM-dd"}, used by a badge order for the badges left out of it
     //   {"v":1,"t":"revoke","m":"<member id>","a":"<award id>"}
     // For one member and award the latest comment wins: an award sets the record and a revoke removes it.
     // Only comments written by someone the caller trusts (an adult leader) are used, because at group level everyone in the
@@ -51,7 +54,7 @@ namespace Topo.Model.BadgeStore
                 .Where(c => !string.Equals(c.status, "deleted", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(c => c.created_datetime).ThenBy(c => c.id, StringComparer.Ordinal))
             {
-                if (!TryParse(comment.text, out var kind, out var version, out var member, out var award, out var awarded, out var presented))
+                if (!TryParse(comment.text, out var kind, out var version, out var member, out var award, out var awarded, out var presented, out var held))
                 {
                     // A well formed record of a newer version is counted apart from a comment that is not a record at all
                     if (version > BadgeStoreSpec.SchemaVersion)
@@ -81,6 +84,7 @@ namespace Topo.Model.BadgeStore
                     AwardId = award,
                     Awarded = awarded,
                     Presented = presented,
+                    Held = held,
                     RecordedById = comment.member.id,
                     RecordedAt = comment.created_datetime,
                     CommentId = comment.id,
@@ -94,12 +98,17 @@ namespace Topo.Model.BadgeStore
         }
 
         // The text of the comment for an award or a revoke, in the format above (used when writing, and by the tests)
-        public static string AwardText(string memberId, string awardId, DateTime awarded, DateTime? presented)
+        public static string AwardText(string memberId, string awardId, DateTime awarded, DateTime? presented, IReadOnlyDictionary<string, DateTime>? held = null)
         {
             var text = $"{{\"v\":{BadgeStoreSpec.SchemaVersion},\"t\":\"award\",\"m\":{Quote(memberId)},\"a\":{Quote(awardId)},\"d\":\"{awarded.ToString(DateFormat, CultureInfo.InvariantCulture)}\"";
             if (presented.HasValue)
             {
                 text += $",\"p\":\"{presented.Value.ToString(DateFormat, CultureInfo.InvariantCulture)}\"";
+            }
+            if (held != null && held.Count > 0)
+            {
+                var days = held.OrderBy(h => h.Key, StringComparer.Ordinal).Select(h => $"{Quote(h.Key)}:\"{h.Value.ToString(DateFormat, CultureInfo.InvariantCulture)}\"");
+                text += $",\"h\":{{{string.Join(",", days)}}}";
             }
             return text + "}";
         }
@@ -109,8 +118,10 @@ namespace Topo.Model.BadgeStore
 
         private static string Quote(string value) => JsonSerializer.Serialize(value);
 
-        private static bool TryParse(string text, out string kind, out int version, out string member, out string award, out DateTime awarded, out DateTime? presented)
+        private static bool TryParse(string text, out string kind, out int version, out string member, out string award, out DateTime awarded, out DateTime? presented,
+            out Dictionary<string, DateTime> held)
         {
+            held = new Dictionary<string, DateTime>();
             kind = member = award = "";
             version = 0;
             awarded = default;
@@ -155,6 +166,22 @@ namespace Topo.Model.BadgeStore
                         return false;
                     }
                     presented = presentedDate;
+                }
+                if (root.TryGetProperty("h", out var h))
+                {
+                    if (h.ValueKind != JsonValueKind.Object)
+                    {
+                        return false;
+                    }
+                    foreach (var badge in h.EnumerateObject())
+                    {
+                        if (badge.Value.ValueKind != JsonValueKind.String
+                            || !DateTime.TryParseExact(badge.Value.GetString(), DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                        {
+                            return false;
+                        }
+                        held[badge.Name] = day;
+                    }
                 }
                 return true;
             }
