@@ -381,6 +381,32 @@ namespace TopoReportFunctionTest
         }
 
         [TestMethod]
+        public void AGroupEventWithNoneOfTheUnitsYouthRecordedIsLeftOutRatherThanCountedAsAllMissing()
+        {
+            var data = AttendanceBuilder.Analyse(Input(
+                Event("night", Wed(0), who: new[] { "N1" }),
+                Event("others", Wed(1), scope: "group", who: new[] { "X1", "X2" }),
+                Event("only our leader", Wed(2), scope: "group", who: new[] { "N9", "X1" }),
+                Event("some of ours", Wed(3), scope: "group", who: new[] { "N1", "N2", "X1" }),
+                // on the unit's own event someone who has since left still shows that attendance was taken
+                Event("left since", Wed(4), who: new[] { "GONE" })));
+
+            CollectionAssert.AreEqual(new[] { "night", "some of ours", "left since" }, data.Events.Select(e => e.Id).ToList());
+            CollectionAssert.AreEquivalent(new[] { "N1", "N2" }, data.Events.Single(e => e.Id == "some of ours").Attended.ToList());
+            Assert.AreEqual(2, data.EventsLeftOut);
+        }
+
+        [TestMethod]
+        public void AnEarlierGroupEventWithOnlyOtherUnitsRecordedIsIgnored()
+        {
+            var input = FiveNights();
+            input.EarlierEvents.Add(Event("others", new DateTime(2026, 8, 5, 19, 0, 0), scope: "group", who: new[] { "X1" }));
+            input.EarlierEvents.Add(Event("ours", new DateTime(2026, 8, 12, 19, 0, 0), scope: "group", who: new[] { "X1", "N4" }));
+
+            CollectionAssert.AreEqual(new[] { "ours" }, AttendanceBuilder.Analyse(input).Earlier.Select(e => e.Id).ToList());
+        }
+
+        [TestMethod]
         public void OnlyNightsSinceTheYouthJoinedCount()
         {
             var input = FiveNights();

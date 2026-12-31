@@ -60,7 +60,7 @@ namespace Topo.Model.Attendance
         public List<MemberListModel> Youth { get; set; } = new List<MemberListModel>();
         // The events that have happened in the period, oldest first
         public List<AttendanceEvent> Events { get; set; } = new List<AttendanceEvent>();
-        // Events nobody was recorded at, left out because they would count as everyone missing
+        // Events nobody was recorded at (for a group event, none of this unit's youth), left out because they would count as everyone missing
         public int EventsLeftOut { get; set; }
         // Events from before the period, oldest first; only used for when a youth was last seen, so empty unless someone was not seen in it
         public List<AttendanceEvent> Earlier { get; set; } = new List<AttendanceEvent>();
@@ -137,7 +137,7 @@ namespace Topo.Model.Attendance
                 Youth = input.Members.Where(m => !UnitReportBuilder.IsLeader(m)).ToList()
             };
 
-            var (counted, leftOut) = Counted(input.Events, input.From, input.To, input.AsOf);
+            var (counted, leftOut) = Counted(input.Events, data.Youth, input.From, input.To, input.AsOf);
             data.EventsLeftOut = leftOut;
 
             // The meeting night is the day most single day events fall on, leaving out hikes and unit councils
@@ -151,15 +151,17 @@ namespace Topo.Model.Attendance
             data.Events = ToEvents(counted, data.MeetingDay);
             if (input.EarlierEvents.Count > 0)
             {
-                data.Earlier = ToEvents(Counted(input.EarlierEvents, DateTime.MinValue, input.From.Date.AddDays(-1), input.AsOf).Counted, data.MeetingDay);
+                data.Earlier = ToEvents(Counted(input.EarlierEvents, data.Youth, DateTime.MinValue, input.From.Date.AddDays(-1), input.AsOf).Counted, data.MeetingDay);
             }
             return data;
         }
 
         // The events in the range that have happened, were not cancelled, were for the whole unit and have attendance recorded, each once;
-        // and how many had nobody recorded
-        private static (List<(GetEventResultModel Event, HashSet<string> Attended)> Counted, int LeftOut) Counted(IEnumerable<UnitEventInput> items, DateTime from, DateTime to, DateTime asOf)
+        // and how many had nobody recorded. A group event also lists other units' members, so for those only this unit's youth are looked at:
+        // one where none of them were recorded would otherwise count as all of them missing.
+        private static (List<(GetEventResultModel Event, HashSet<string> Attended)> Counted, int LeftOut) Counted(IEnumerable<UnitEventInput> items, List<MemberListModel> youth, DateTime from, DateTime to, DateTime asOf)
         {
+            var youthKeys = youth.Select(AttendanceData.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var seen = new HashSet<string>();
             var counted = new List<(GetEventResultModel Event, HashSet<string> Attended)>();
             var leftOut = 0;
@@ -184,6 +186,10 @@ namespace Topo.Model.Attendance
                 }
 
                 var attended = Attendees(evt);
+                if (item.Scope == "group")
+                {
+                    attended.IntersectWith(youthKeys);
+                }
                 if (attended.Count == 0)
                 {
                     leftOut++;

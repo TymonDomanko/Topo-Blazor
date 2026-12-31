@@ -103,6 +103,8 @@ namespace Topo.Controller
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units ?? new Dictionary<string, string>();
             model.Calendars = await _programService.GetCalendars();
+            model.SelectedCalendars = CalendarChoices.StartTicked(model.Calendars, _storageService.IncludedGroupCalendarId);
+            _syncCalendarSelection = true;
             // upcoming events: from today to the end of the four months starting this quarter
             var quarter = (DateTime.Now.Month + 2) / 3;
             var quarterStartMonth = (quarter - 1) * 3 + 1;
@@ -198,7 +200,7 @@ namespace Topo.Controller
             }
 
             var name = unitName.Trim();
-            var calendars = model.Calendars.Select(c => (id: c.Key, title: c.Value.Trim())).ToList();
+            var calendars = CalendarMatcher.WithoutGroup(model.Calendars, _storageService.GroupId).Select(c => (id: c.Key, title: c.Value.Trim())).ToList();
             return (calendars.FirstOrDefault(c => string.Equals(c.title, name, StringComparison.OrdinalIgnoreCase)).id
                 ?? calendars.FirstOrDefault(c => c.title.Contains(name, StringComparison.OrdinalIgnoreCase)).id
                 ?? calendars.FirstOrDefault(c => c.title.Length > 0 && name.Contains(c.title, StringComparison.OrdinalIgnoreCase)).id);

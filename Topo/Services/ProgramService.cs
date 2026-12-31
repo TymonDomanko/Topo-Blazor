@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using System.Globalization;
 using Topo.Model;
 using Topo.Model.Approvals;
+using Topo.Model.BadgeStore;
 using Topo.Model.Program;
 using System;
 using Topo.Model.Members;
@@ -11,6 +12,7 @@ namespace Topo.Services
 {
     public interface IProgramService
     {
+        // The calendars a page can read: those switched on in Terrain, and the group's even when it is off (unless that is turned off in Settings)
         public Task<Dictionary<string, string>> GetCalendars();
         // Every calendar the user has, whether or not it is switched on in Terrain, by id and name. Like GetCalendars it keeps what is on now, which
         // ResetCalendar puts back.
@@ -104,7 +106,7 @@ namespace Topo.Services
 
         public Task<List<Event>?> ListedEventsAsync(string[]? calendarIds, DateTime from, DateTime to, Func<Task<IEnumerable<Event>?>> read)
         {
-            var calendars = calendarIds == null ? "selected" : string.Join(",", calendarIds.OrderBy(c => c, StringComparer.Ordinal));
+            var calendars = calendarIds == null ? (_storageService.IncludedGroupCalendarId == null ? "selected" : "selected+group") : string.Join(",", calendarIds.OrderBy(c => c, StringComparer.Ordinal));
             var key = $"{_storageService.CacheKeyPrefix}|list|{calendars}|{from:yyyy-MM-dd}|{to:yyyy-MM-dd}";
             return _dataCache.CheckedReadAsync(key, async () =>
             {
@@ -146,16 +148,7 @@ namespace Topo.Services
             // not while a read has other calendars switched on
             using var calendarLock = await _locks.CalendarsAsync();
             await ReadCalendars();
-            if (_getCalendarsResultModel != null && _getCalendarsResultModel.own_calendars != null)
-            {
-                var own_calendars = _getCalendarsResultModel.own_calendars.Where(c => c.selected)
-                    .ToDictionary(x => x.id, x => x.title);
-                var others_calendars = _getCalendarsResultModel.other_calendars.Where(c => c.selected)
-                    .ToDictionary(x => x.id, x => x.title);
-                var calendars = own_calendars.Concat(others_calendars).ToDictionary();
-                return calendars;
-            }
-            return new Dictionary<string, string>();
+            return CalendarChoices.ToRead(_getCalendarsResultModel, _storageService.IncludedGroupCalendarId);
         }
 
         public async Task<Dictionary<string, string>> GetAllCalendars()
@@ -293,16 +286,37 @@ namespace Topo.Services
             return new List<EventListModel>();
         }
 
-        // The unit's events between two days, as Terrain returns them for the calendars currently selected on the account
+        // The unit's events between two days, as Terrain returns them for the calendars currently selected on the account and the group's
         public async Task<List<AwardEventChoice>> GetEventChoices(DateTime fromDate, DateTime toDate, string unitId)
         {
             var listed = await ListedEventsAsync(null, fromDate.Date.AddDays(-1), toDate.Date.AddDays(1), async () =>
-            {
-                // not while another read has other calendars switched on
-                using var calendarLock = await _locks.CalendarsAsync();
-                return (await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.Date.AddDays(-1), toDate.Date.AddDays(1)))?.results;
-            });
+                (await ReadSelectedAndGroupAsync(fromDate.Date.AddDays(-1), toDate.Date.AddDays(1)))?.results);
             return AwardEventChoice.ForUnit(listed?.ToArray() ?? new Event[0], unitId);
+        }
+
+        // Reads the events on the calendars switched on in Terrain, with the group's switched on for the read when it is off
+        private async Task<GetEventsResultModel?> ReadSelectedAndGroupAsync(DateTime from, DateTime to)
+        {
+            // not while another read has other calendars switched on
+            using var calendarLock = await _locks.CalendarsAsync();
+            var groupId = _storageService.IncludedGroupCalendarId;
+            // when Terrain does not say what is on, nothing could be put back, so the events are read with the calendars as they are
+            var withGroup = groupId != null && await ReadCalendars() ? BadgeStoreCalendars.WithGroupCalendarOn(_getCalendarsResultModel, groupId) : null;
+            if (withGroup == null)
+            {
+                return await _terrainAPIService.GetEventsAsync(GetUser(), from, to);
+            }
+
+            _switched = true;
+            try
+            {
+                await _terrainAPIService.PutCalendarsAsync(GetUser(), withGroup);
+                return await _terrainAPIService.GetEventsAsync(GetUser(), from, to);
+            }
+            finally
+            {
+                await ResetCalendar();
+            }
         }
 
         public async Task<HashSet<string>> GetAttendedMemberIds(string eventId)
@@ -395,9 +409,10 @@ namespace Topo.Services
             eventListModel.EventDisplay = $"{eventListModel.EventName} {eventListModel.EventDate}";
             eventListModel.attendees = eventAttendance;
 
-            if (getEventResultModel != null && getEventResultModel.attendance != null && (getEventResultModel.attendance.attendee_members != null || getEventResultModel.attendance.participant_members != null))
+            var attendance = UnitAttendance.Of(getEventResultModel, members);
+            if (attendance != null && (attendance.attendee_members != null || attendance.participant_members != null))
             {
-                foreach (var attended in getEventResultModel.attendance.attendee_members)
+                foreach (var attended in attendance.attendee_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == attended.member_number))
                     {
@@ -420,7 +435,7 @@ namespace Topo.Services
                         });
                     }
                 }
-                foreach (var attended in getEventResultModel.attendance.participant_members)
+                foreach (var attended in attendance.participant_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == attended.member_number))
                     {
@@ -443,14 +458,14 @@ namespace Topo.Services
                         });
                     }
                 }
-                foreach (var assisted in getEventResultModel.attendance.assistant_members)
+                foreach (var assisted in attendance.assistant_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == assisted.member_number))
                     {
                         eventAttendance.Where(a => a.member_number == assisted.member_number).Single().pal = "A";
                     }
                 }
-                foreach (var lead in getEventResultModel.attendance.leader_members)
+                foreach (var lead in attendance.leader_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == lead.member_number))
                     {
