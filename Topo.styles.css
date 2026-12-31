@@ -1048,6 +1048,26 @@
     border-color: #d98a1f;
     color: #8a5a0b;
 }
+
+/* whose activity it is, when it is the group's or joint with another unit, and the choice of it */
+.shared-note[b-vxcw87pzxj] {
+    font-size: .8rem;
+    font-weight: 600;
+}
+
+.shared-pick[b-vxcw87pzxj] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-top: .25rem;
+}
+
+/* a choice that can't be changed looks like the boxes that can't be */
+.choice-toggle:disabled[b-vxcw87pzxj],
+.night-duty:disabled[b-vxcw87pzxj] {
+    background-color: var(--bs-secondary-bg, #e9ecef);
+    cursor: default;
+}
 /* /Shared/AdditionalAwardsPreview.razor.rz.scp.css */
 /* A wide table scrolls inside its own box, no taller than the screen, so the page itself never scrolls sideways, the scroll bar is
    at the bottom of the screen when the table is tall and under the table when it isn't, and the names and awards stay in view */
