@@ -170,7 +170,7 @@ namespace Topo.Controller
                 }
                 if (EventDates.Count == 0)
                 {
-                    EventMessage = "No events found in the last two years. Events come from the calendars selected in Terrain; tick \"Allow any date\" to choose a day anyway.";
+                    EventMessage = $"No events found in the last two years. Events come from the calendars selected in Terrain{(_storageService.IncludedGroupCalendarId == null ? "" : " and the group calendar")}; tick \"Allow any date\" to choose a day anyway.";
                 }
             }
             catch (Exception)

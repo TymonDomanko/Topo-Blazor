@@ -42,8 +42,8 @@ namespace Topo.Controller
 
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
-            // select2 is set up once the calendars are in the list, so a calendar already chosen (the only one there is)
-            // shows as selected
+            // select2 is set up once the calendars are in the list, so calendars already chosen (the group's, or the only unit's)
+            // show as selected
             if (!_select2Bound && model.Calendars.Any())
             {
                 _select2Bound = true;
@@ -102,7 +102,7 @@ namespace Topo.Controller
             _page.Changed = () => InvokeAsync(StateHasChanged);
             model.GroupName = _storageService.GroupNameDisplay;
             model.Calendars = await _programService.GetCalendars();
-            model.SelectTheOnlyCalendar();
+            model.SelectStartingCalendars(_storageService.IncludedGroupCalendarId);
         }
 
         public async Task<bool> GetSelections()

@@ -3,6 +3,7 @@ using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using Topo.Model.Attendance;
 using Topo.Model.Common;
+using Topo.Model.Program;
 using Topo.Model.ReportGeneration;
 using Topo.Model.Cache;
 using Topo.Services;
@@ -40,6 +41,8 @@ namespace Topo.Controller
         private AttendanceData? _data;
         // The attendance is read again a moment after the unit, calendars or period change, rather than from a button
         private readonly AutoRun _auto = new AutoRun();
+        // The group calendar goes with the unit's, and stays as the person left it when they pick another unit
+        private bool _groupTicked;
         private const int OptionDelayMilliseconds = 800;
         // Reads everything for the report again, leaving it on show until the new one is in
         internal async Task RefreshClick()
@@ -66,6 +69,7 @@ namespace Topo.Controller
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units ?? new Dictionary<string, string>();
             model.Calendars = await _programService.GetCalendars();
+            _groupTicked = CalendarChoices.StartTicked(model.Calendars, _storageService.IncludedGroupCalendarId).Length > 0;
             SetPeriod(ThisQuarterStart(), ThisQuarterStart().AddMonths(3).AddDays(-1));
             if (!string.IsNullOrEmpty(_storageService.UnitId))
             {
@@ -87,15 +91,23 @@ namespace Topo.Controller
             model.UnitId = unitId;
             _storageService.UnitId = unitId;
             // use the calendar named after the unit when there is one
-            var match = CalendarMatcher.FindForUnit(model.Calendars, _storageService.UnitName);
+            var match = CalendarMatcher.FindForUnit(CalendarMatcher.WithoutGroup(model.Calendars, _storageService.GroupId), _storageService.UnitName);
             if (match != null)
             {
                 model.SelectedCalendars = new HashSet<string> { match };
+                if (_groupTicked)
+                {
+                    model.SelectedCalendars.Add(_storageService.GroupId!);
+                }
             }
         }
 
         internal async Task ToggleCalendar(string calendarId, bool selected)
         {
+            if (calendarId == _storageService.GroupId)
+            {
+                _groupTicked = selected;
+            }
             if (selected)
             {
                 model.SelectedCalendars.Add(calendarId);

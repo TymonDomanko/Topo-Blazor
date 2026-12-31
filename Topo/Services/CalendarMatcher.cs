@@ -10,6 +10,11 @@ namespace Topo.Services
             return sorted.Chunk(rows).Select(column => column.OrderBy(c => c.Value).ToList()).ToList();
         }
 
+        // The calendars that can be a unit's: a group's name is often part of its units' names, so the group calendar is left out before
+        // looking for the one named after a unit
+        public static IEnumerable<KeyValuePair<string, string>> WithoutGroup(IEnumerable<KeyValuePair<string, string>> calendars, string? groupId) =>
+            calendars.Where(c => c.Key != groupId);
+
         // The unit's own calendar, which has the unit's id; failing that, the one named after it (see below)
         public static string? FindForUnit(IEnumerable<KeyValuePair<string, string>> calendars, string? unitId, string? unitName)
         {

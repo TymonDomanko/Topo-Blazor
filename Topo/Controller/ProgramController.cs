@@ -49,6 +49,8 @@ namespace Topo.Controller
         public string ErrorMessage = "";
         private bool _select2Bound;
         private DotNetObjectReference<ProgramController>? _selfReference;
+        // Set when the page starts with calendars selected, to show and read them after the next render
+        private bool _showStartingCalendars;
         // The calendar is read again a moment after the calendars or dates change, rather than from a button
         private readonly AutoRun _auto = new AutoRun();
         private const int DateDelayMilliseconds = 800;
@@ -67,12 +69,16 @@ namespace Topo.Controller
                 await JS.InvokeVoidAsync("BindSelect2");
                 _selfReference = DotNetObjectReference.Create(this);
                 await JS.InvokeVoidAsync("bindSelect2Change", _select2Reference, _selfReference);
-                if (model.SelectedCalendars != null && model.SelectedCalendars.Length > 0)
-                {
-                    await _auto.RunAsync(LoadEvents);
-                    // nothing else redraws the page once a read that began after the render has finished
-                    StateHasChanged();
-                }
+            }
+
+            // the calendars arrive after the first render, so the box is told what starts selected once they are in the list
+            if (_showStartingCalendars)
+            {
+                _showStartingCalendars = false;
+                await JS.InvokeVoidAsync("setSelectedValues", _select2Reference, model.SelectedCalendars);
+                await _auto.RunAsync(LoadEvents);
+                // nothing else redraws the page once a read that began after the render has finished
+                StateHasChanged();
             }
         }
 
@@ -127,6 +133,8 @@ namespace Topo.Controller
             {
                 await UnitChange(_storageService.UnitId);
             }
+            model.SelectedCalendars = CalendarChoices.StartTicked(model.Calendars, _storageService.IncludedGroupCalendarId);
+            _showStartingCalendars = model.SelectedCalendars.Length > 0;
         }
 
         internal async Task UnitChange(ChangeEventArgs e)

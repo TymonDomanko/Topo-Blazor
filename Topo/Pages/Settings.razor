@@ -51,6 +51,18 @@
         <input class="form-check-input" type="checkbox" id="default-full-names" checked="@_defaults.UseFullNames" @onchange="e => DefaultChange(d => d.UseFullNames = e.Value is true)" />
         <label class="form-check-label" for="default-full-names">Use full names (otherwise first name plus enough of the surname to tell people apart)</label>
     </div>
+    @* a plain youth's calendars are never switched, so there is nothing for them to choose *@
+    @if (!_storageService.IsPlainYouth)
+    {
+        <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" id="default-group-calendar" checked="@_defaults.IncludeGroupCalendar" @onchange="e => DefaultChange(d => d.IncludeGroupCalendar = e.Value is true)" />
+            <label class="form-check-label" for="default-group-calendar">Always include the group calendar</label>
+        </div>
+        <div class="form-text">
+            Pages where you choose calendars start with the group calendar ticked, and Mass awarding looks for group events, even when the group
+            calendar is switched off in Terrain. Turn this off to go by what is switched on in Terrain, with the group calendar not ticked for you.
+        </div>
+    }
     @* a plain youth has no Sign In Sheet *@
     @if (!_storageService.IsPlainYouth)
     {
