@@ -60,7 +60,8 @@ namespace Topo.Controller
 
         async Task populateMembers()
         {
-            var allMembers = await _membersService.GetMembersAsync(_storageService.UnitId);
+            // Terrain only lets a youth read their own record, so a Unit Council youth is not offered the rest of the unit
+            var allMembers = await _membersService.GetMembersOrOnlyMeAsync(_storageService.UnitId);
             model.Members = allMembers.Where(m => m.isAdultLeader == 0).OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
             model.UnitName = _storageService.UnitName;
         }

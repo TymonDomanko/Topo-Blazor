@@ -13,7 +13,7 @@ namespace Topo.Services
         public event Action OnChange;
         public string ClientId { get; set; } = string.Empty;
         private bool _isAuthenticated;
-        private bool _isYouthMember;
+        private UserRole _role = UserRole.Leader;
         private string _unitId = string.Empty;
 
         public bool IsAuthenticated
@@ -127,18 +127,23 @@ namespace Topo.Services
             _unitId = "";
             GetProfilesResult = null;
         }
-        public bool IsYouthMember
+        // What the signed-in person is to Topo, worked out from their Terrain profiles at sign in (see LoginService)
+        public UserRole Role
         {
-            get { return _isYouthMember; }
+            get { return _role; }
             set
             {
-                if (_isYouthMember != value)
+                if (_role != value)
                 {
-                    _isYouthMember = value;
+                    _role = value;
                     NotifyStateChanged();
                 }
             }
         }
+
+        public bool IsLeader => _role == UserRole.Leader;
+        public bool IsUnitCouncilYouth => _role == UserRole.UnitCouncilYouth;
+        public bool IsPlainYouth => _role == UserRole.PlainYouth;
 
         public bool UseFullNames { get; set; }
 

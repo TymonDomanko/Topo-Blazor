@@ -32,6 +32,35 @@ namespace TopoReportFunctionTest
         }
 
         [TestMethod]
+        public void AYearsOfServiceBadgeHandedOverCountsWhoeverRecordedIt()
+        {
+            var contents = Read(Comment("c1", Award("m1", "yos_scout_2", "2026-08-26", "2026-09-02"), 0, "youth-1"));
+            Assert.AreEqual("youth-1", contents.Records.Single().RecordedById);
+            Assert.AreEqual(0, contents.IgnoredUntrustedAuthor);
+        }
+
+        [TestMethod]
+        public void AYouthsOtherRecordsAreStillIgnored()
+        {
+            var contents = Read(
+                Comment("c1", Award("m1", "camper_award_10", "2026-08-26", "2026-09-02"), 0, "youth-1"),
+                Comment("c2", Award(Group, "yos_start", "2026-01-01", "2026-01-01"), 1, "youth-1"),
+                Comment("c3", Award("m1", "yos_scout_2"), 2, "youth-1"));
+            Assert.AreEqual(0, contents.Records.Count);
+            Assert.AreEqual(3, contents.IgnoredUntrustedAuthor);
+        }
+
+        [TestMethod]
+        public void AYouthCannotReplaceOrRevokeALeadersYearsOfServiceRecord()
+        {
+            var contents = Read(
+                Comment("c1", Award("m1", "yos_scout_2", "2026-08-26", "2026-09-02"), 0),
+                Comment("c2", Award("m1", "yos_scout_2", "2026-08-26", "2026-12-25"), 1, "youth-1"),
+                Comment("c3", BadgeStoreReader.RevokeText("m1", "yos_scout_2"), 2, "youth-1"));
+            Assert.AreEqual(new DateTime(2026, 9, 2), contents.Records.Single().Presented);
+        }
+
+        [TestMethod]
         public void ThePresentedDateIsOptional()
         {
             var record = Read(Comment("c1", Award("m1", "walkabout_10"), 0)).Records.Single();

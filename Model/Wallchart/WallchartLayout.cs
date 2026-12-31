@@ -78,6 +78,40 @@ namespace Topo.Model.Wallchart
             "Leadership Course", "Adventurous Journey", "Personal Reflection", "PEAK AWARD"
         };
 
+        // Nights camped and km hiked come from each member's logbook, which Terrain shares only with leaders,
+        // so these columns are left out for a Unit Council youth
+        public static readonly string[] LogbookTotalColumns = { "Total Nights Camped", "Total KMs Hiked" };
+
+        public static bool IsLogbookTotal(int column) => LogbookTotalColumns.Contains(Columns[column]);
+
+        // The headings shown over the columns, each less any hidden column under it
+        public static IEnumerable<(string Heading, int Span)> ShownGroups(bool hideLogbookTotals)
+        {
+            var start = 0;
+            foreach (var group in Groups)
+            {
+                yield return (group.Heading, Enumerable.Range(start, group.Span).Count(c => !(hideLogbookTotals && IsLogbookTotal(c))));
+                start += group.Span;
+            }
+        }
+
+        public static IEnumerable<string> ShownColumns(bool hideLogbookTotals) =>
+            Columns.Where((_, c) => !(hideLogbookTotals && IsLogbookTotal(c)));
+
+        // A row's cells less those in a hidden column. The logbook totals never share a spanning cell.
+        public static IEnumerable<WallchartCell> ShownCells(WallchartRow row, bool hideLogbookTotals)
+        {
+            var column = 0;
+            foreach (var cell in row.Cells)
+            {
+                if (!(hideLogbookTotals && IsLogbookTotal(column)))
+                {
+                    yield return cell;
+                }
+                column += cell.Span;
+            }
+        }
+
         // How the Wallchart is laid out, shared by the page's preview and the pdf and spreadsheet
         public static List<WallchartSheet> Build(IEnumerable<WallchartItemModel> items, bool breakByPatrol) =>
             items

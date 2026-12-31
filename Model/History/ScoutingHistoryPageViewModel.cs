@@ -11,5 +11,7 @@ namespace Topo.Model.History
         public string MemberId { get; set; } = string.Empty;
         public ScoutingHistoryModel? History { get; set; }
         public string ErrorMessage { get; set; } = string.Empty;
+        // A youth sees only their own history, with no unit to pick
+        public bool IsLeader { get; set; } = true;
     }
 }

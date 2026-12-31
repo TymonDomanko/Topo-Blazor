@@ -39,7 +39,7 @@ namespace Topo.Services
         public IWorkbook GenerateSIAWorkbook(List<SIAProjectListModel> siaProjects, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false);
         public IWorkbook GenerateMilestoneWorkbook(List<MilestoneSummaryListModel> milestoneSummaries, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false);
         public IWorkbook GenerateLogbookWorkbook(List<MemberLogbookReportViewModel> logbookEntries, string groupName, string section, string unitName, bool forPdfOutput);
-        public IWorkbook GenerateWallchartWorkbook(List<WallchartItemModel> wallchartEntries, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false);
+        public IWorkbook GenerateWallchartWorkbook(List<WallchartItemModel> wallchartEntries, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false, bool hideLogbookTotals = false);
         public IWorkbook GenerateOasSummaryWorkbook(OasSummaryReport report, string groupName, string section, string unitName);
         public IWorkbook GenerateMilestoneProgressWorkbook(MilestoneProgressReport report, string groupName, string section, string unitName);
         public IWorkbook GenerateApprovalsWorkbook(List<ApprovalsListModel> selectedApprovals, string groupName, string section, string unitName, DateTime approvalSearchFromDate, DateTime approvalSearchToDate, bool groupByMember, bool forPdfOutput);
@@ -3147,7 +3147,7 @@ namespace Topo.Services
             return rowNumber;
         }
 
-        public IWorkbook GenerateWallchartWorkbook(List<WallchartItemModel> wallchartEntries, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false)
+        public IWorkbook GenerateWallchartWorkbook(List<WallchartItemModel> wallchartEntries, string groupName, string section, string unitName, bool forPdfOutput, bool breakByPatrol = false, bool hideLogbookTotals = false)
         {
             var wallchartSheets = WallchartLayout.Build(wallchartEntries, breakByPatrol);
             var workbook = CreateWorkbookWithSheets(wallchartSheets.Count);
@@ -3304,6 +3304,18 @@ namespace Topo.Services
 
 
                 sheet.Range[1, 1, rowNumber, 41].AutofitColumns();
+
+                // the sheet's columns start one after the name, so a layout column c is sheet column c + 2
+                if (hideLogbookTotals)
+                {
+                    for (var column = 0; column < WallchartLayout.Columns.Length; column++)
+                    {
+                        if (WallchartLayout.IsLogbookTotal(column))
+                        {
+                            sheet.HideColumn(column + 2);
+                        }
+                    }
+                }
 
                 sheet.PageSetup.PaperSize = ExcelPaperSize.PaperA4;
                 sheet.PageSetup.Orientation = ExcelPageOrientation.Landscape;
@@ -3538,34 +3550,37 @@ namespace Topo.Services
             if (report.IsGroup)
             {
                 Block("Group totals");
-                Row("Youth", new[]
+                if (!report.HideMembers)
                 {
-                    $"{report.TotalYouth} current youth {(report.TotalYouth == 1 ? "member" : "members")} (as at {Day(report.GeneratedAt)})",
-                    $"{report.TotalInvested} invested, {report.TotalInvestedInPeriod} invested in this period"
-                });
-                if (report.AnyNewMembers)
-                {
-                    Row("New members", new[]
+                    Row("Youth", new[]
                     {
-                        $"From a younger section: {report.TotalNewFromYounger}",
-                        $"Off the street: {report.TotalNewOffTheStreet}",
-                        $"From another group: {report.TotalNewFromAnotherGroup}"
+                        $"{report.TotalYouth} current youth {(report.TotalYouth == 1 ? "member" : "members")} (as at {Day(report.GeneratedAt)})",
+                        $"{report.TotalInvested} invested, {report.TotalInvestedInPeriod} invested in this period"
                     });
-                }
-                if (report.AnyLeaving)
-                {
-                    Row("Members leaving", new[]
+                    if (report.AnyNewMembers)
                     {
-                        $"Moving up: {report.TotalMovedUp}",
-                        $"Moved groups: {report.TotalMovedGroup}",
-                        $"Left Scouting: {report.TotalLeftScouting}"
-                    });
+                        Row("New members", new[]
+                        {
+                            $"From a younger section: {report.TotalNewFromYounger}",
+                            $"Off the street: {report.TotalNewOffTheStreet}",
+                            $"From another group: {report.TotalNewFromAnotherGroup}"
+                        });
+                    }
+                    if (report.AnyLeaving)
+                    {
+                        Row("Members leaving", new[]
+                        {
+                            $"Moving up: {report.TotalMovedUp}",
+                            $"Moved groups: {report.TotalMovedGroup}",
+                            $"Left Scouting: {report.TotalLeftScouting}"
+                        });
+                    }
+                    if (report.TotalYouthHelpers > 0)
+                    {
+                        Row("Youth helpers", new[] { $"{report.TotalYouthHelpers}" });
+                    }
+                    Row("Leaders", new[] { $"{report.TotalLeaders} current {(report.TotalLeaders == 1 ? "leader" : "leaders")}" });
                 }
-                if (report.TotalYouthHelpers > 0)
-                {
-                    Row("Youth helpers", new[] { $"{report.TotalYouthHelpers}" });
-                }
-                Row("Leaders", new[] { $"{report.TotalLeaders} current {(report.TotalLeaders == 1 ? "leader" : "leaders")}" });
                 Row("Awarded in the period", new[]
                 {
                     $"Peak Awards: {report.TotalPeakAwards}",
@@ -3579,71 +3594,74 @@ namespace Topo.Services
 
             foreach (var unit in report.Sections)
             {
-                Block(report.IsGroup ? unit.UnitName : "Members");
-                Row("Youth", new[]
+                if (!report.HideMembers)
                 {
-                    $"{unit.CurrentYouth} current youth {(unit.CurrentYouth == 1 ? "member" : "members")} (as at {Day(report.GeneratedAt)})",
-                    $"{unit.InvestedYouth} invested, {unit.InvestedInPeriod} invested in this period"
-                });
-                if (unit.Ages.Counted > 0)
-                {
-                    Row("Ages", new[]
+                    Block(report.IsGroup ? unit.UnitName : "Members");
+                    Row("Youth", new[]
                     {
-                        $"Average {AgeProfile.Format(unit.Ages.AverageYears)} (youngest {AgeProfile.Format(unit.Ages.YoungestYears)}, oldest {AgeProfile.Format(unit.Ages.OldestYears)}) as at {Day(report.GeneratedAt)}",
-                        $"Spread: {unit.Ages.Spread}",
-                        "By age: " + string.Join(", ", unit.Ages.Buckets.Select(b => $"{b.Age}: {b.Count}"))
+                        $"{unit.CurrentYouth} current youth {(unit.CurrentYouth == 1 ? "member" : "members")} (as at {Day(report.GeneratedAt)})",
+                        $"{unit.InvestedYouth} invested, {unit.InvestedInPeriod} invested in this period"
                     });
-                }
-                var newMembers = new List<string>();
-                if (unit.Section != "joey")
-                {
-                    newMembers.Add($"From the {Section(SectionReportBuilder.PreviousSectionOf(unit.Section))}: {unit.NewFromYoungerSection}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.YoungerSection).Select(n => n.Name))}");
-                }
-                newMembers.Add($"Off the street: {unit.NewOffTheStreet}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.OffTheStreet).Select(n => n.Name))}");
-                newMembers.Add($"From another group: {unit.NewFromAnotherGroup}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.AnotherGroup).Select(n => n.Name))}");
-                if (unit.AnyNewMembers)
-                {
-                    Row("New members", newMembers);
-                }
-
-                var leaving = new List<string>();
-                if (unit.NextSection != "")
-                {
-                    leaving.Add($"Moving up to the {Section(unit.NextSection)}: {unit.MovedUp}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.MovedUp).Select(d => d.Name))}");
-                }
-                leaving.Add($"Moved groups: {unit.MovedGroup}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.MovedGroup).Select(d => d.Name))}");
-                leaving.Add($"Left Scouting: {unit.LeftScouting}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.LeftScouting).Select(d => d.Name))}");
-                if (unit.DepartedUnset > 0)
-                {
-                    leaving.Add($"Not yet sorted: {unit.DepartedUnset}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.Unset).Select(d => d.Name))}");
-                }
-                if (unit.AnyLeaving)
-                {
-                    Row("Members leaving", leaving);
-                }
-
-                var leaders = new List<string> { $"{unit.CurrentLeaders} current {(unit.CurrentLeaders == 1 ? "leader" : "leaders")}" };
-                if (unit.SavedRosterDate == null)
-                {
-                    leaders.Add("New leaders can't be named: no earlier report's roster has been saved");
-                }
-                else if (unit.NewLeaders.Count > 0)
-                {
-                    leaders.Add("New: " + string.Join(", ", unit.NewLeaders));
-                }
-                foreach (var option in OutsideLeader.Options)
-                {
-                    var names = unit.OutsideLeaders.Where(l => l.Status == option.Status).Select(l => l.Name).ToList();
-                    if (names.Count > 0)
+                    if (unit.Ages.Counted > 0)
                     {
-                        leaders.Add($"{option.Label}: {names.Count}{Names(names)}");
+                        Row("Ages", new[]
+                        {
+                            $"Average {AgeProfile.Format(unit.Ages.AverageYears)} (youngest {AgeProfile.Format(unit.Ages.YoungestYears)}, oldest {AgeProfile.Format(unit.Ages.OldestYears)}) as at {Day(report.GeneratedAt)}",
+                            $"Spread: {unit.Ages.Spread}",
+                            "By age: " + string.Join(", ", unit.Ages.Buckets.Select(b => $"{b.Age}: {b.Count}"))
+                        });
                     }
+                    var newMembers = new List<string>();
+                    if (unit.Section != "joey")
+                    {
+                        newMembers.Add($"From the {Section(SectionReportBuilder.PreviousSectionOf(unit.Section))}: {unit.NewFromYoungerSection}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.YoungerSection).Select(n => n.Name))}");
+                    }
+                    newMembers.Add($"Off the street: {unit.NewOffTheStreet}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.OffTheStreet).Select(n => n.Name))}");
+                    newMembers.Add($"From another group: {unit.NewFromAnotherGroup}{Names(unit.NewMembers.Where(n => n.Origin == NewMemberOrigin.AnotherGroup).Select(n => n.Name))}");
+                    if (unit.AnyNewMembers)
+                    {
+                        Row("New members", newMembers);
+                    }
+
+                    var leaving = new List<string>();
+                    if (unit.NextSection != "")
+                    {
+                        leaving.Add($"Moving up to the {Section(unit.NextSection)}: {unit.MovedUp}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.MovedUp).Select(d => d.Name))}");
+                    }
+                    leaving.Add($"Moved groups: {unit.MovedGroup}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.MovedGroup).Select(d => d.Name))}");
+                    leaving.Add($"Left Scouting: {unit.LeftScouting}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.LeftScouting).Select(d => d.Name))}");
+                    if (unit.DepartedUnset > 0)
+                    {
+                        leaving.Add($"Not yet sorted: {unit.DepartedUnset}{Names(unit.Departed.Where(d => d.Status == DepartureStatus.Unset).Select(d => d.Name))}");
+                    }
+                    if (unit.AnyLeaving)
+                    {
+                        Row("Members leaving", leaving);
+                    }
+
+                    var leaders = new List<string> { $"{unit.CurrentLeaders} current {(unit.CurrentLeaders == 1 ? "leader" : "leaders")}" };
+                    if (unit.SavedRosterDate == null)
+                    {
+                        leaders.Add("New leaders can't be named: no earlier report's roster has been saved");
+                    }
+                    else if (unit.NewLeaders.Count > 0)
+                    {
+                        leaders.Add("New: " + string.Join(", ", unit.NewLeaders));
+                    }
+                    foreach (var option in OutsideLeader.Options)
+                    {
+                        var names = unit.OutsideLeaders.Where(l => l.Status == option.Status).Select(l => l.Name).ToList();
+                        if (names.Count > 0)
+                        {
+                            leaders.Add($"{option.Label}: {names.Count}{Names(names)}");
+                        }
+                    }
+                    if (unit.YouthHelpers.Count > 0)
+                    {
+                        Row("Youth helpers", new[] { $"{unit.YouthHelpers.Count} (under 18 with a leader role in the unit)" });
+                    }
+                    Row("Leaders", leaders);
                 }
-                if (unit.YouthHelpers.Count > 0)
-                {
-                    Row("Youth helpers", new[] { $"{unit.YouthHelpers.Count} (under 18 with a leader role in the unit)" });
-                }
-                Row("Leaders", leaders);
 
                 if (unit.AnyEvents)
                 {

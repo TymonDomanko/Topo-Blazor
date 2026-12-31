@@ -8,6 +8,8 @@ namespace Topo.Services
     public interface IMembersService
     {
         public Task<List<MemberListModel>> GetMembersAsync(string unitId);
+        // The unit's members for a leader; only the signed-in youth themselves for a Unit Council or plain youth
+        public Task<List<MemberListModel>> GetMembersOrOnlyMeAsync(string unitId);
         public Task<List<MemberListModel>> GetMembersForPatrol(string patrolId, string patrolName);
         public void ClearMemberCache(string unitId);
         public Task<MemberListModel> GetMember(string unitId, string memberId);
@@ -59,6 +61,51 @@ namespace Topo.Services
             _storageService.CachedMembers.Remove(cachedMembersList);
         }
 
+        public async Task<List<MemberListModel>> GetMembersOrOnlyMeAsync(string unitId)
+        {
+            if (_storageService.IsLeader)
+            {
+                return await GetMembersAsync(unitId);
+            }
+            // a youth's own record doesn't need a unit
+            if (string.IsNullOrEmpty(unitId))
+            {
+                return OwnRecordFromProfile();
+            }
+            var members = await GetMembersAsync(unitId);
+
+            // a Unit Council youth reads the whole unit, so keep their own full entry when it is there
+            var ownId = _storageService.GetProfilesResult?.profiles?.FirstOrDefault()?.member?.id;
+            var own = members.Where(m => m.id == ownId).ToList();
+            if (own.Count > 0)
+            {
+                return own;
+            }
+            return OwnRecordFromProfile();
+        }
+
+        // The signed-in member, built from their own profile, for when the unit's members can't be read
+        private List<MemberListModel> OwnRecordFromProfile()
+        {
+            var memberList = new List<MemberListModel>();
+            if (_storageService.GetProfilesResult != null && _storageService.GetProfilesResult.profiles != null && _storageService.GetProfilesResult.profiles.Length > 0)
+            {
+                var usernameSplit = _storageService.GetProfilesResult.username.Split("-");
+                var profile = _storageService.GetProfilesResult.profiles[0];
+                var nameSplit = profile.member.name.Split(" ");
+                memberList.Add(
+                        new MemberListModel
+                        {
+                            id = profile.member.id,
+                            member_number = usernameSplit.Length > 1 ? usernameSplit[1] : "",
+                            first_name = nameSplit.Length > 0 ? nameSplit[0] : "",
+                            last_name = nameSplit.Length > 1 ? nameSplit[1] + (nameSplit.Length > 2 ? $"{nameSplit[2]} " : "") : "",
+                            isAdultLeader = 0
+                        });
+            }
+            return memberList;
+        }
+
         public async Task<List<MemberListModel>> GetMembersAsync(string unitId)
         {
             var cachedMembersList = _storageService.CachedMembers.Where(cm => cm.Key == unitId).FirstOrDefault().Value;
@@ -67,24 +114,9 @@ namespace Topo.Services
 
             var getMembersResultModel = await _terrainAPIService.GetMembersAsync(unitId ?? "");
             var memberList = new List<MemberListModel>();
-            if (_storageService.IsYouthMember)
+            if (_storageService.IsPlainYouth)
             {
-                if (_storageService.GetProfilesResult != null && _storageService.GetProfilesResult.profiles != null && _storageService.GetProfilesResult.profiles.Length > 0)
-                {
-                    var usernameSplit = _storageService.GetProfilesResult.username.Split("-");
-                    var profile = _storageService.GetProfilesResult.profiles[0];
-                    var nameSplit = profile.member.name.Split(" ");
-                    memberList.Add(
-                            new MemberListModel
-                            {
-                                id = profile.member.id,
-                                member_number = usernameSplit.Length > 1 ? usernameSplit[1] : "",
-                                first_name = nameSplit.Length > 0 ? nameSplit[0] : "",
-                                last_name = nameSplit.Length > 1 ? nameSplit[1] + (nameSplit.Length > 2 ? $"{nameSplit[2]} " : "") : "",
-                                isAdultLeader = 0
-                            });
-
-                }
+                memberList = OwnRecordFromProfile();
             }
             else
             {

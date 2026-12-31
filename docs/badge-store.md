@@ -61,7 +61,10 @@ Rules for reading:
   record; a `revoke` removes it. A later `award` brings it back.
 - Only comments written by an **adult leader** are used (the author is `member.id` on the comment). The event is visible to
   everyone in the group, youth and parents included, and anyone who can open it can comment, so the author is checked.
-  Comments from anyone else are ignored and counted so a screen can say so.
+  Comments from anyone else are ignored and counted so a screen can say so. The one exception is a year of service handed over
+  (an `award` for `yos_<section>_<years>` with a `p`), which counts whoever wrote it: Unit Council youth record these too, and
+  Terrain doesn't say who was on the council in the past. It can't replace a record already there, and a `revoke` still needs an
+  adult leader.
 - A comment that is not valid JSON, is missing a field, or has an unparseable date is ignored and counted.
 - A record with a `v` **higher than the reader understands** is left alone and counted. It is not guessed at.
 - Comments with `status` `deleted` are ignored. Unknown extra fields are ignored.
@@ -114,5 +117,5 @@ same store. Nothing about the record format changes; two kinds of record use the
   presenting it records the lower years too, on the same day.
 - Until a leader creates the store event and starts tracking, nothing is listed. Each copy of Topo reads the store unless its leader has
   turned the setting off (Settings, Years of service); reading it switches the group calendar on for a moment and back.
-- Only youth members are tracked. A record written by someone who is not an adult leader of one of the reader's units is ignored, as above.
+- Only youth members are tracked. A year handed over counts whoever recorded it, but the `yos_start` record needs an adult leader, as above.
 

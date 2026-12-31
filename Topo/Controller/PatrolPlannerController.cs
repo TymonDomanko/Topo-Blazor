@@ -184,7 +184,7 @@ namespace Topo.Controller
         public PatrolPushPlan? PushPlan { get; private set; }
         public PatrolPushResult? PushResult { get; private set; }
 
-        internal bool CanPush => !_storageService.IsYouthMember && HasChanges && !PushBusy;
+        internal bool CanPush => _storageService.IsLeader && HasChanges && !PushBusy;
 
         internal async Task PushToTerrainClick()
         {

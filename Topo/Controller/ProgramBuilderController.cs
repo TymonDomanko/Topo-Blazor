@@ -912,7 +912,7 @@ namespace Topo.Controller
         public ProgramPushPlan? PushPlan { get; private set; }
         public ProgramPushResult? PushResult { get; private set; }
 
-        internal bool CanPush => !_storageService.IsYouthMember && UnitId != "" && !Busy && !PushBusy;
+        internal bool CanPush => _storageService.IsLeader && UnitId != "" && !Busy && !PushBusy;
 
         internal async Task PushToTerrainClick()
         {
@@ -939,7 +939,7 @@ namespace Topo.Controller
         // with nothing in Terrain behind it.
         internal async Task DeleteFromTerrainClick(ProgramRow row)
         {
-            if (row.TerrainEventId == "" || _storageService.IsYouthMember)
+            if (row.TerrainEventId == "" || !_storageService.IsLeader)
             {
                 return;
             }

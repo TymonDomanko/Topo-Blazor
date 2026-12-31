@@ -23,7 +23,8 @@ namespace Topo.Controller
                 return;
             }
             indexPageViewModel.IsAuthenticated = _storageService.IsAuthenticated;
-            indexPageViewModel.IsYouthMember = _storageService.IsYouthMember;
+            indexPageViewModel.IsPlainYouth = _storageService.IsPlainYouth;
+            indexPageViewModel.IsLeader = _storageService.IsLeader;
             indexPageViewModel.FullName = _storageService.MemberName ?? "";
             indexPageViewModel.Groups = _storageService.Groups;
             indexPageViewModel.GroupId = _storageService.GroupId ?? "";

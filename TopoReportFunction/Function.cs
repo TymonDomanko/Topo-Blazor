@@ -336,7 +336,7 @@ public class Function
         if (reportData != null)
         {
             var workbook = reportService.GenerateWallchartWorkbook(reportData, reportGenerationRequest.GroupName, reportGenerationRequest.Section
-                , reportGenerationRequest.UnitName, reportGenerationRequest.OutputType == OutputType.PDF, reportGenerationRequest.BreakByPatrol);
+                , reportGenerationRequest.UnitName, reportGenerationRequest.OutputType == OutputType.PDF, reportGenerationRequest.BreakByPatrol, reportGenerationRequest.HideLogbookTotals);
             return workbook;
         }
         return reportService.CreateWorkbookWithSheets(1);

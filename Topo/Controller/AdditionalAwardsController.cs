@@ -73,7 +73,7 @@ namespace Topo.Controller
             }
             model.UnitId = unitId;
             _storageService.UnitId = model.UnitId;
-            var allMembers = await _membersService.GetMembersAsync(model.UnitId);
+            var allMembers = await _membersService.GetMembersOrOnlyMeAsync(model.UnitId);
             model.Members = allMembers.Where(m => m.isAdultLeader == 0).OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
             model.UnitName = _storageService.UnitName;
             // the members are kept for the unit, so a tick left from another visit is cleared

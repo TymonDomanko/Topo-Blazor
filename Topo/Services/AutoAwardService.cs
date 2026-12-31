@@ -90,7 +90,7 @@ namespace Topo.Services
 
         private async Task TickAsync()
         {
-            if (!_storageService.IsAuthenticated || _storageService.IsYouthMember || string.IsNullOrEmpty(_storageService.GroupId))
+            if (!_storageService.IsAuthenticated || !_storageService.IsLeader || string.IsNullOrEmpty(_storageService.GroupId))
             {
                 _loadedGroup = "";
                 return;
