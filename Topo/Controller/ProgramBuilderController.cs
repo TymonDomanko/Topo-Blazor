@@ -52,6 +52,11 @@ namespace Topo.Controller
         // What Terrain has for the program's dates, once it has been read, to fill the program from and to work out the changes to make
         private List<GetEventResultModel>? _terrainEvents;
         private readonly AutoRun _auto = new AutoRun();
+        // The unit the program on the page belongs to: blank from when another is picked until its own program is in, and nothing is saved until then
+        private string _draftUnitId = "";
+        public bool Loaded => UnitId != "" && _draftUnitId == UnitId;
+        // Counts the units loaded, so what is still being read for one left behind changes nothing
+        private int _loadId;
 
         public void Dispose()
         {
@@ -156,14 +161,19 @@ namespace Topo.Controller
 
         private async Task LoadUnit(string unitId)
         {
+            var loadId = ++_loadId;
+            _auto.Stop();
+            Busy = false;
+            Progress = "";
             UnitId = unitId;
+            _draftUnitId = "";
+            draft = new ProgramDraft();
             Stage = 0;
             _terrainEvents = null;
             Message = "";
             ErrorMessage = "";
             if (string.IsNullOrEmpty(unitId))
             {
-                draft = new ProgramDraft();
                 return;
             }
             _storageService.UnitId = unitId;
@@ -177,9 +187,6 @@ namespace Topo.Controller
             }
 
             var people = await _programBuilderService.GetPeople(unitId);
-            Patrols = people.Patrols;
-            Leaders = people.Leaders;
-
             ProgramDraft? saved = null;
             try
             {
@@ -189,9 +196,17 @@ namespace Topo.Controller
             {
                 // what was saved can't be read back, which is the same as nothing having been saved
             }
+            // another unit was picked while this one was read
+            if (loadId != _loadId)
+            {
+                return;
+            }
+            Patrols = people.Patrols;
+            Leaders = people.Leaders;
             if (saved != null)
             {
                 draft = saved;
+                _draftUnitId = unitId;
                 if (ProgramFill.AddLeaderContacts(draft, Leaders) > 0)
                 {
                     await Save();
@@ -202,17 +217,28 @@ namespace Topo.Controller
                 {
                     await FindUsual();
                 }
-                AutoFill();
+                if (loadId == _loadId)
+                {
+                    AutoFill();
+                }
                 return;
             }
 
             draft = NewDraft();
+            _draftUnitId = unitId;
             ProgramFill.AddLeaderContacts(draft, Leaders);
             await Save();
             await FindUsual();
+            if (loadId != _loadId)
+            {
+                return;
+            }
             // a new program starts the duty cycle where Terrain says the last one left off
             await ContinueDuty(automatic: true);
-            AutoFill();
+            if (loadId == _loadId)
+            {
+                AutoFill();
+            }
         }
 
         // Reads Terrain and fills the program in from it by itself: on opening a unit, and a moment after the dates are changed. Anything already
@@ -247,7 +273,7 @@ namespace Topo.Controller
 
         internal async Task Save()
         {
-            if (string.IsNullOrEmpty(UnitId))
+            if (!Loaded)
             {
                 return;
             }
@@ -293,6 +319,7 @@ namespace Topo.Controller
 
         private async Task ContinueDuty(bool automatic)
         {
+            var loadId = _loadId;
             try
             {
                 var events = await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-120), draft.Start.AddDays(-1)) ?? new List<GetEventResultModel>();
@@ -301,6 +328,10 @@ namespace Topo.Controller
                 {
                     var older = await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-485), draft.Start.AddDays(-121));
                     cycle = ProgramDuty.CycleFrom(events.Concat(older ?? new List<GetEventResultModel>()), draft.Start, draft.DutyPatrols);
+                }
+                if (loadId != _loadId)
+                {
+                    return;
                 }
                 if (cycle == null)
                 {
@@ -325,12 +356,13 @@ namespace Topo.Controller
         // Nothing is said of a calendar that is missing or can't be read: it is tried again the next time the unit is opened.
         private async Task FindUsual()
         {
+            var loadId = _loadId;
             Busy = true;
             Progress = "the unit's calendar";
             try
             {
                 var usual = await _programBuilderService.FindUsual(UnitId);
-                if (usual == null)
+                if (usual == null || loadId != _loadId)
                 {
                     return;
                 }
@@ -376,8 +408,11 @@ namespace Topo.Controller
             }
             finally
             {
-                Busy = false;
-                Progress = "";
+                if (loadId == _loadId)
+                {
+                    Busy = false;
+                    Progress = "";
+                }
             }
         }
 
@@ -398,10 +433,11 @@ namespace Topo.Controller
                     var eventsTask = _programBuilderService.GetTerrainEvents(UnitId, draft.Start, draft.End,
                         step => { if (!cancellationToken.IsCancellationRequested) { Progress = step; InvokeAsync(StateHasChanged); } }, cancellationToken);
                     await Task.WhenAll(proposalsTask, eventsTask);
+                    // before anything is changed, as the program on the page may be another unit's by now
+                    cancellationToken.ThrowIfCancellationRequested();
                     var events = eventsTask.Result;
                     var ideasAdded = proposalsTask.Result == null ? 0 : ProgramIdeas.AddProposals(draft, proposalsTask.Result);
                     var ideasNote = ideasAdded == 0 ? "" : $" {ideasAdded} {(ideasAdded == 1 ? "idea" : "ideas")} from the youth's proposals.";
-                    cancellationToken.ThrowIfCancellationRequested();
                     if (events == null)
                     {
                         // not worth an error when nobody asked for it: a unit may well have no calendar of its own
@@ -435,7 +471,7 @@ namespace Topo.Controller
                         Message = $"Terrain has {events.Count(e => e.start_datetime.Date >= draft.Start.Date && e.start_datetime.Date <= draft.End.Date)} activities between the dates.";
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 {
                     ErrorMessage = "Couldn't read the activities from Terrain.";
                 }
@@ -949,7 +985,20 @@ namespace Topo.Controller
             }
 
             ErrorMessage = "";
+            var loadId = _loadId;
+            var unitId = UnitId;
+            var program = draft;
             var result = await _programBuilderService.DeleteEvent(row.TerrainEventId);
+            // another unit was picked meanwhile, so the page is no longer this one's, but its saved program still has to let go of the activity
+            if (loadId != _loadId)
+            {
+                if (result.Success && UnitId != unitId)
+                {
+                    row.TerrainEventId = "";
+                    await _localStorageService.SetItemAsync(StorageKey(unitId), program);
+                }
+                return;
+            }
             if (!result.Success)
             {
                 ErrorMessage = $"\"{row.Activity}\" was not deleted from Terrain: {result.Message}.";
