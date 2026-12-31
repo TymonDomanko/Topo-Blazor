@@ -20,7 +20,7 @@
             }
         </select>
     </div>
-    @if (UnitId != "")
+    @if (Loaded)
     {
         <div class="col-sm-3">
             <button type="button" class="btn btn-outline-danger" @onclick="ClearClick">Clear</button>
@@ -34,7 +34,7 @@
     <div class="mt-2 mb-3 text-success">@Message</div>
 }
 
-@if (UnitId != "")
+@if (Loaded)
 {
     var nights = Nights;
     var document = Document;
