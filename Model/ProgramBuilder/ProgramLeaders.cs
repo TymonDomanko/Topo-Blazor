@@ -21,7 +21,7 @@ namespace Topo.Model.ProgramBuilder
         {
             var olds = oldNames.ToList();
             var changed = 0;
-            foreach (var row in draft.NightEdits.Values.Concat(draft.Extras))
+            foreach (var row in draft.NightEdits.Values.Concat(draft.Extras).Where(r => !ProgramGroup.InTerrain(r)))
             {
                 var renamed = Rename(row.Leader, olds, newName);
                 if (renamed != row.Leader)

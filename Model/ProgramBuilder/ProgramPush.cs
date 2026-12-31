@@ -13,7 +13,7 @@ namespace Topo.Model.ProgramBuilder
         public bool NotAllowed => StatusCode == 401 || StatusCode == 403;
 
         public string Message => StatusCode == 0 ? "Terrain gave no answer the browser would pass on (it could not be reached, or it answered with an error that the browser blocks); nothing was added"
-            : NotAllowed ? "Terrain refused it (you may not have permission to add activities to this unit's calendar)"
+            : NotAllowed ? "Terrain refused it (you may not have permission to change that calendar)"
             : $"Terrain answered {StatusCode}" + (Body.Trim() == "" ? "" : ": " + (Body.Trim().Length > 200 ? Body.Trim().Substring(0, 200) + "..." : Body.Trim()));
     }
 
@@ -54,6 +54,10 @@ namespace Topo.Model.ProgramBuilder
         public Dictionary<string, object?> Body { get; set; } = new Dictionary<string, object?>();
         public ProgramPushOutcome Outcome { get; set; } = ProgramPushOutcome.NotTried;
         public string Message { get; set; } = string.Empty;
+        // Whose calendar it is on, in words; the unit it is for when it is another unit's copy of a joint activity; and what is known of that unit
+        public string Calendar { get; set; } = string.Empty;
+        public string JointUnitId { get; set; } = string.Empty;
+        public TerrainContext? Context { get; set; }
     }
 
     // What a push would do, worked out from what Terrain has now; nothing has been sent
@@ -85,13 +89,24 @@ namespace Topo.Model.ProgramBuilder
     // made there.
     public static class ProgramPush
     {
-        public static ProgramPushPlan Build(ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain, TerrainContext context, DateTime now)
+        public static ProgramPushPlan Build(ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain, TerrainContext context, DateTime now, bool groupRead = false)
         {
             var existing = inTerrain.ToList();
             var plan = new ProgramPushPlan { ExistingIds = existing.Select(e => e.id).ToHashSet() };
             foreach (var planned in ProgramTerrain.ToAdd(draft, existing))
             {
                 var label = $"{planned.Row.Date:ddd d MMM} {planned.Title}";
+                if (planned.Row.ForGroup && !context.CanEditGroup)
+                {
+                    plan.Skipped.Add((label, "is for the group's calendar, which only a group leader can add to"));
+                    continue;
+                }
+                // without the calendar there is no telling whether another leader has added it already
+                if (planned.Row.ForGroup && !groupRead)
+                {
+                    plan.Skipped.Add((label, "is for the group's calendar, which could not be read, so there is no telling whether it is there already"));
+                    continue;
+                }
                 // Terrain records an activity that has already happened as concluded, with its attendance, which is for the leaders to do there
                 if (planned.Start < now)
                 {
@@ -113,11 +128,20 @@ namespace Topo.Model.ProgramBuilder
                 {
                     plan.Notes.Add($"{label}: no challenge area is set, so it is sent as Not applicable.");
                 }
-                plan.Items.Add(new ProgramPushItem { Event = planned, Summary = Summary(planned, organisers.Names), Body = Body(planned, context, organisers.Ids) });
+                plan.Items.Add(new ProgramPushItem { Event = planned, Calendar = CalendarOf(planned.Row), Summary = Summary(planned, organisers.Names), Body = Body(planned, context, organisers.Ids) });
+            }
+            // one for the group that another leader has put there already is not added again, nor changed until it has been read into the program
+            foreach (var planned in ProgramTerrain.Events(draft).Where(e => e.Row.ForGroup && e.Row.TerrainEventId == "" && groupRead))
+            {
+                if (existing.Any(e => ProgramGroup.IsGroupEvent(e) && !e.status.Contains("cancel", StringComparison.OrdinalIgnoreCase) && Local(e.start_datetime).Date == planned.Row.Date.Date
+                    && string.Equals(e.title.Trim(), planned.Title, StringComparison.OrdinalIgnoreCase)))
+                {
+                    plan.Skipped.Add(($"{planned.Row.Date:ddd d MMM} {planned.Title}", "is on the group's calendar already; use Refresh from Terrain to have it in the program"));
+                }
             }
             // an activity that is in Terrain already but differs is a change to it: one that is still to come and has not been done is updated, and the
             // rest are left for Terrain
-            foreach (var change in ProgramTerrain.Changes(draft, existing).Where(c => c.Action == "Change"))
+            foreach (var change in ProgramTerrain.Changes(draft, existing, context.CanEditGroup).Where(c => c.Action == "Change"))
             {
                 var label = $"{change.Date:ddd d MMM} {change.Activity}";
                 var found = existing.FirstOrDefault(e => e.id == change.EventId);
@@ -136,13 +160,15 @@ namespace Topo.Model.ProgramBuilder
                 }
                 else
                 {
-                    plan.Updates.Add(new ProgramPushItem { Kind = ProgramPushKind.Update, EventId = found.id, Differences = change.Details, Event = planned, Summary = $"{label}: {change.Details}" });
+                    plan.Updates.Add(new ProgramPushItem { Kind = ProgramPushKind.Update, EventId = found.id, Differences = change.Details, Event = planned, Calendar = CalendarOf(planned.Row), Summary = $"{label}: {change.Details}" });
                 }
             }
             return plan;
         }
 
-        // The activity as Terrain's create call takes it: planned, for the unit, with its leaders as organisers by member id. This is the request
+        private static string CalendarOf(ProgramRow row) => row.ForGroup ? "the group's calendar" : "";
+
+        // The activity as Terrain's create call takes it: planned, for the unit (or the whole group), with its leaders as organisers by member id. This is the request
         // Terrain's own site sends to plan an activity (captured when one was planned there, which it answered with 204), with the choices that
         // site would have the leader make left as it offers them: no stage or branch for a log book. The Scout Method elements are the activity's own.
         public static Dictionary<string, object?> Body(TerrainEvent e, TerrainContext context, IEnumerable<string>? organiserIds = null)
@@ -155,7 +181,7 @@ namespace Topo.Model.ProgramBuilder
                 ["organisers"] = (organiserIds ?? Organisers(e, context).Ids).ToArray(),
                 ["challenge_area"] = e.ChallengeArea == "" ? "not_applicable" : e.ChallengeArea,
                 ["start_datetime"] = Utc(e.Start), ["end_datetime"] = Utc(e.End),
-                ["event_type"] = new { type = "unit", id = context.UnitId },
+                ["event_type"] = e.Row.ForGroup ? new { type = "group", id = context.GroupId } : new { type = "unit", id = context.UnitId },
                 ["attendance"] = new { leader_member_ids = new string[0], assistant_member_ids = new string[0], attendee_member_ids = new string[0], participant_member_ids = new string[0] },
                 ["schedule_items"] = new object[0],
                 ["achievement_pathway_oas_data"] = new { award_rule = "individual", verifier, groups = new object[0] },
@@ -271,9 +297,10 @@ namespace Topo.Model.ProgramBuilder
             return (ids, names, unmatched);
         }
 
-        private static string Summary(TerrainEvent e, List<string> organiserNames)
+        public static string Summary(TerrainEvent e, List<string>? organiserNames = null)
         {
             var days = e.End.Date > e.Start.Date ? $"{e.Start:ddd d MMM HH:mm} to {e.End:ddd d MMM HH:mm}" : $"{e.Start:ddd d MMM HH:mm}-{e.End:HH:mm}";
+            organiserNames ??= e.Leader.Split('/').Where(n => n != "").ToList();
             var parts = new List<string> { $"{e.Title}, {days}" };
             if (e.Location != "")
             {
@@ -309,8 +336,8 @@ namespace Topo.Model.ProgramBuilder
                 item.Outcome = ProgramPushOutcome.Failed;
                 item.Message = answer.Message;
                 result.Stopped = answer.NotAllowed
-                    ? "Terrain would not let you change this unit's calendar, so nothing more was sent."
-                    : $"Stopped at {item.Event.Title}: nothing after it was sent.";
+                    ? $"Terrain would not let you change {(item.Calendar == "" ? "this unit's calendar" : item.Calendar)}, so nothing more was sent."
+                    : $"Stopped at {item.Event.Title}{(item.Calendar == "" ? "" : $" on {item.Calendar}")}: nothing after it was sent.";
                 break;
             }
             return result;
@@ -321,9 +348,9 @@ namespace Topo.Model.ProgramBuilder
         public static void MatchCreated(ProgramPushResult result, IEnumerable<GetEventResultModel> inTerrain, HashSet<string> existingIds, ProgramDraft? draft = null)
         {
             var fresh = inTerrain.Where(e => !existingIds.Contains(e.id) && !e.status.Contains("cancel", StringComparison.OrdinalIgnoreCase)).ToList();
-            foreach (var item in result.Items.Where(i => i.Kind == ProgramPushKind.Add && i.Outcome == ProgramPushOutcome.Sent))
+            foreach (var item in result.Items.Where(i => i.JointUnitId == "" && i.Kind == ProgramPushKind.Add && i.Outcome == ProgramPushOutcome.Sent))
             {
-                var found = fresh.FirstOrDefault(e => Local(e.start_datetime).Date == item.Event.Row.Date.Date && string.Equals(e.title.Trim(), item.Event.Title, StringComparison.OrdinalIgnoreCase));
+                var found = fresh.FirstOrDefault(e => ProgramGroup.IsGroupEvent(e) == item.Event.Row.ForGroup && Local(e.start_datetime).Date == item.Event.Row.Date.Date && string.Equals(e.title.Trim(), item.Event.Title, StringComparison.OrdinalIgnoreCase));
                 if (found == null)
                 {
                     item.Message = "sent, but not seen in Terrain's calendar yet";
@@ -332,19 +359,26 @@ namespace Topo.Model.ProgramBuilder
                 fresh.Remove(found);
                 item.Event.Row.TerrainEventId = found.id;
                 // a section night's row is a copy made for the plan, so the id is put on what the program keeps for the night as well
-                if (draft != null && item.Event.Row.Kind == ProgramRowKind.SectionNight && draft.NightEdits.TryGetValue(ProgramPlanner.NightKey(item.Event.Row.Date), out var kept))
+                var kept = draft == null ? item.Event.Row : ProgramGroup.Kept(draft, item.Event.Row);
+                kept.TerrainEventId = found.id;
+                if (kept.ForGroup)
                 {
-                    kept.TerrainEventId = found.id;
+                    // it no longer takes the unit's usual place, leader, challenge area and times, so what it was sent with is put on it
+                    kept.Location = item.Event.Location;
+                    kept.Leader = item.Event.Leader;
+                    kept.ChallengeArea = item.Event.ChallengeArea;
+                    kept.StartTime = item.Event.Start.ToString("HH:mm");
+                    kept.EndTime = item.Event.End.ToString("HH:mm");
                 }
                 item.Outcome = ProgramPushOutcome.Created;
             }
         }
 
         // Looks at Terrain after the updates: one that now matches the program is done, and one that still differs is left as sent
-        public static void MatchUpdated(ProgramPushResult result, ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain)
+        public static void MatchUpdated(ProgramPushResult result, ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain, bool canEditGroup = false)
         {
-            var stillDiffering = ProgramTerrain.Changes(draft, inTerrain.ToList()).Where(c => c.Action == "Change").Select(c => c.EventId).ToHashSet();
-            foreach (var item in result.Items.Where(i => i.Kind == ProgramPushKind.Update && i.Outcome == ProgramPushOutcome.Sent))
+            var stillDiffering = ProgramTerrain.Changes(draft, inTerrain.ToList(), canEditGroup).Where(c => c.Action == "Change").Select(c => c.EventId).ToHashSet();
+            foreach (var item in result.Items.Where(i => i.JointUnitId == "" && i.Kind == ProgramPushKind.Update && i.Outcome == ProgramPushOutcome.Sent))
             {
                 if (stillDiffering.Contains(item.EventId))
                 {

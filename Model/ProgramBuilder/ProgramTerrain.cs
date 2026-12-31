@@ -27,6 +27,11 @@ namespace Topo.Model.ProgramBuilder
         public string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
         // The leader signed in, whom Terrain names as the verifier of an activity it adds
         public string UserName { get; set; } = string.Empty;
+        // That leader's member id
+        public string UserId { get; set; } = string.Empty;
+        // The group the unit is in, and whether that leader is a group leader, who can change the group's calendar
+        public string GroupId { get; set; } = string.Empty;
+        public bool CanEditGroup { get; set; }
     }
 
     // An activity as it would be entered in Terrain
@@ -77,13 +82,15 @@ namespace Topo.Model.ProgramBuilder
                 var night = row.Kind == ProgramRowKind.SectionNight;
                 var startTime = First(row.StartTime, night ? draft.NightStart : camp ? draft.CampStart : draft.OtherStart);
                 var endTime = First(row.EndTime, night ? draft.NightEnd : camp ? draft.CampEnd : draft.OtherEnd);
+                // the group's activity is as Terrain has it, so the unit's usual place, leader and challenge area are not put on it
+                var usual = !ProgramGroup.InTerrain(row);
                 var lastDay = (row.EndDate ?? row.Date).Date;
                 return new TerrainEvent
                 {
                     Row = row, Title = row.Activity.Trim(), Game = row.Game.Trim(), DutyPatrol = night ? row.Duty : "",
                     Description = ProgramDescription.Compose(row.Game, night ? row.Duty : ""),
-                    Location = First(row.Location, draft.DefaultLocation), ChallengeArea = First(row.ChallengeArea, draft.DefaultChallengeArea),
-                    Leader = First(row.Leader, draft.DefaultLeader), ScoutMethod = row.ScoutMethod.ToList(),
+                    Location = First(row.Location, usual ? draft.DefaultLocation : ""), ChallengeArea = First(row.ChallengeArea, usual ? draft.DefaultChallengeArea : ""),
+                    Leader = First(row.Leader, usual ? draft.DefaultLeader : ""), ScoutMethod = row.ScoutMethod.ToList(),
                     Start = row.Date.Date + Time(startTime), End = lastDay + Time(endTime)
                 };
             }).ToList();
@@ -91,8 +98,9 @@ namespace Topo.Model.ProgramBuilder
 
         // What to do in Terrain: an activity with nothing in Terrain on its day is added, one that is there with something different is
         // changed, and what Terrain has in the program's dates that the program has not is flagged. A row filled in from Terrain and not
-        // altered since needs nothing.
-        public static List<ProgramChange> Changes(ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain)
+        // altered since needs nothing. The group's activities are only changed for a group leader, and then only one that the program was filled in
+        // from or added.
+        public static List<ProgramChange> Changes(ProgramDraft draft, IEnumerable<GetEventResultModel> inTerrain, bool canEditGroup = false)
         {
             var existing = inTerrain
                 .Where(e => !e.status.Contains("cancel", StringComparison.OrdinalIgnoreCase))
@@ -110,43 +118,11 @@ namespace Topo.Model.ProgramBuilder
                     continue;
                 }
                 matched.Add(found.id);
-                var differences = new List<string>();
-                if (Local(found.start_datetime).Date != planned.Row.Date.Date)
+                if (ProgramGroup.IsGroupEvent(found) && (!canEditGroup || planned.Row.TerrainEventId != found.id))
                 {
-                    differences.Add($"Date: {Local(found.start_datetime):ddd d MMM} to {planned.Row.Date:ddd d MMM}");
+                    continue;
                 }
-                if (!string.Equals(found.title.Trim(), planned.Title, StringComparison.OrdinalIgnoreCase))
-                {
-                    differences.Add($"Activity: {found.title.Trim()} to {planned.Title}");
-                }
-                if (planned.Location != "" && !string.Equals(found.location.Trim(), planned.Location, StringComparison.OrdinalIgnoreCase))
-                {
-                    differences.Add($"Location: {(found.location.Trim() == "" ? "none" : found.location.Trim())} to {planned.Location}");
-                }
-                if (planned.Leader != "" && !LeaderMatches(found, planned.Leader))
-                {
-                    differences.Add($"Leader in charge: {(OrganiserNames(found) == "" ? "none" : OrganiserNames(found))} to {planned.Leader}");
-                }
-                if (Local(found.start_datetime).TimeOfDay != planned.Start.TimeOfDay || Local(found.end_datetime).TimeOfDay != planned.End.TimeOfDay)
-                {
-                    differences.Add($"Time: {Local(found.start_datetime):HH:mm}-{Local(found.end_datetime):HH:mm} to {planned.Start:HH:mm}-{planned.End:HH:mm}");
-                }
-                if (planned.ChallengeArea != "" && !string.Equals(found.challenge_area, planned.ChallengeArea, StringComparison.OrdinalIgnoreCase))
-                {
-                    differences.Add($"Challenge area: {(found.challenge_area == "" ? "none" : ProgramLayout.AreaLabel(found.challenge_area))} to {ProgramLayout.AreaLabel(planned.ChallengeArea)}");
-                }
-                if (planned.ScoutMethod.Count > 0 && !ProgramScoutMethod.Same(found.review?.scout_method_elements ?? new string[0], planned.ScoutMethod))
-                {
-                    differences.Add($"Scout Method: {ProgramScoutMethod.Summary(found.review?.scout_method_elements ?? new string[0])} to {ProgramScoutMethod.Summary(planned.ScoutMethod)}");
-                }
-                if (planned.Game != "" && !string.Equals(ProgramDescription.Game(found.description), planned.Game, StringComparison.OrdinalIgnoreCase))
-                {
-                    differences.Add($"Game: {(ProgramDescription.Game(found.description) == "" ? "none" : ProgramDescription.Game(found.description))} to {planned.Game}");
-                }
-                if (planned.DutyPatrol != "" && !string.Equals(ProgramDescription.Duty(found.description), planned.DutyPatrol, StringComparison.OrdinalIgnoreCase))
-                {
-                    differences.Add($"Duty patrol: {(ProgramDescription.Duty(found.description) == "" ? "none" : ProgramDescription.Duty(found.description))} to {planned.DutyPatrol}");
-                }
+                var differences = Differences(found, planned);
                 if (differences.Count > 0)
                 {
                     var change = Change("Change", planned, string.Join("; ", differences));
@@ -155,7 +131,7 @@ namespace Topo.Model.ProgramBuilder
                 }
             }
 
-            foreach (var left in existing.Where(e => !matched.Contains(e.id)).OrderBy(e => e.start_datetime))
+            foreach (var left in existing.Where(e => !matched.Contains(e.id) && !ProgramGroup.IsGroupEvent(e)).OrderBy(e => e.start_datetime))
                 changes.Add(new ProgramChange
                 {
                     Action = "Not in the program", Date = Local(left.start_datetime).Date, EndDate = Local(left.end_datetime).Date > Local(left.start_datetime).Date ? Local(left.end_datetime).Date : null,
@@ -165,6 +141,51 @@ namespace Topo.Model.ProgramBuilder
             return changes.OrderBy(c => c.Date).ThenBy(c => c.Action).ToList();
         }
 
+        // What is different in Terrain's activity from the planned one, each in words
+        public static List<string> Differences(GetEventResultModel found, TerrainEvent planned)
+        {
+            var differences = new List<string>();
+            if (Local(found.start_datetime).Date != planned.Row.Date.Date)
+            {
+                differences.Add($"Date: {Local(found.start_datetime):ddd d MMM} to {planned.Row.Date:ddd d MMM}");
+            }
+            if (!string.Equals(found.title.Trim(), planned.Title, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"Activity: {found.title.Trim()} to {planned.Title}");
+            }
+            if (planned.Location != "" && !string.Equals(found.location.Trim(), planned.Location, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"Location: {(found.location.Trim() == "" ? "none" : found.location.Trim())} to {planned.Location}");
+            }
+            if (planned.Leader != "" && !LeaderMatches(found, planned.Leader))
+            {
+                differences.Add($"Leader in charge: {(OrganiserNames(found) == "" ? "none" : OrganiserNames(found))} to {planned.Leader}");
+            }
+            if (Local(found.start_datetime).TimeOfDay != planned.Start.TimeOfDay || Local(found.end_datetime).TimeOfDay != planned.End.TimeOfDay)
+            {
+                differences.Add($"Time: {Local(found.start_datetime):HH:mm}-{Local(found.end_datetime):HH:mm} to {planned.Start:HH:mm}-{planned.End:HH:mm}");
+            }
+            if (planned.ChallengeArea != "" && !string.Equals(found.challenge_area, planned.ChallengeArea, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"Challenge area: {(found.challenge_area == "" ? "none" : ProgramLayout.AreaLabel(found.challenge_area))} to {ProgramLayout.AreaLabel(planned.ChallengeArea)}");
+            }
+            if (planned.ScoutMethod.Count > 0 && !ProgramScoutMethod.Same(found.review?.scout_method_elements ?? new string[0], planned.ScoutMethod))
+            {
+                differences.Add($"Scout Method: {ProgramScoutMethod.Summary(found.review?.scout_method_elements ?? new string[0])} to {ProgramScoutMethod.Summary(planned.ScoutMethod)}");
+            }
+            if (planned.Game != "" && !string.Equals(ProgramDescription.Game(found.description), planned.Game, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"Game: {(ProgramDescription.Game(found.description) == "" ? "none" : ProgramDescription.Game(found.description))} to {planned.Game}");
+            }
+            if (planned.DutyPatrol != "" && !string.Equals(ProgramDescription.Duty(found.description), planned.DutyPatrol, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"Duty patrol: {(ProgramDescription.Duty(found.description) == "" ? "none" : ProgramDescription.Duty(found.description))} to {planned.DutyPatrol}");
+            }
+            return differences;
+        }
+
+        public static bool IsInProgram(ProgramDraft draft, DateTime date) => date.Date >= draft.Start.Date && date.Date <= draft.End.Date;
+
         // The ones to put in Terrain: those the program has that Terrain does not, and that were not filled in from it
         public static List<TerrainEvent> ToAdd(ProgramDraft draft, IEnumerable<GetEventResultModel>? inTerrain)
         {
@@ -173,8 +194,8 @@ namespace Topo.Model.ProgramBuilder
             {
                 return events;
             }
-            var adds = Changes(draft, inTerrain).Where(c => c.Action == "Add").Select(c => (c.Date, c.Activity)).ToHashSet();
-            return events.Where(e => adds.Contains((e.Row.Date.Date, e.Title))).ToList();
+            var adds = Changes(draft, inTerrain).Where(c => c.Action == "Add").Select(c => (c.Date, c.Activity, c.Planned!.Row.ForGroup)).ToHashSet();
+            return events.Where(e => adds.Contains((e.Row.Date.Date, e.Title, e.Row.ForGroup))).ToList();
         }
 
         public static string FileName(TerrainEvent e) =>
@@ -252,7 +273,8 @@ namespace Topo.Model.ProgramBuilder
             Activity = planned.Title, Location = planned.Location, Leader = planned.Leader, Details = details, Planned = planned
         };
 
-        // The event Terrain has for a planned one: the one it was filled in from, else one starting that day, preferring the same title
+        // The event Terrain has for a planned one: the one it was filled in from, else one starting that day, preferring the same title. The unit's
+        // are never matched with the group's, and one for the group only with one of the same title.
         private static GetEventResultModel? FindIn(List<GetEventResultModel> existing, TerrainEvent planned, HashSet<string> matched)
         {
             if (planned.Row.TerrainEventId != "")
@@ -263,8 +285,12 @@ namespace Topo.Model.ProgramBuilder
                     return byId;
                 }
             }
-            var sameDay = existing.Where(e => !matched.Contains(e.id) && Local(e.start_datetime).Date == planned.Row.Date.Date).ToList();
-            return sameDay.FirstOrDefault(e => string.Equals(e.title.Trim(), planned.Title, StringComparison.OrdinalIgnoreCase)) ?? sameDay.FirstOrDefault();
+            if (ProgramGroup.InTerrain(planned.Row))
+            {
+                return null;
+            }
+            var sameDay = existing.Where(e => ProgramGroup.IsGroupEvent(e) == planned.Row.ForGroup && !matched.Contains(e.id) && Local(e.start_datetime).Date == planned.Row.Date.Date).ToList();
+            return sameDay.FirstOrDefault(e => string.Equals(e.title.Trim(), planned.Title, StringComparison.OrdinalIgnoreCase)) ?? (planned.Row.ForGroup ? null : sameDay.FirstOrDefault());
         }
 
         private static bool LeaderMatches(GetEventResultModel found, string leader)

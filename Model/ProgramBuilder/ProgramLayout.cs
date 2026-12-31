@@ -83,16 +83,18 @@ namespace Topo.Model.ProgramBuilder
                     }
                     nextBreak++;
                 }
+                // the group's activity is as Terrain has it, so the unit's usual place, leader and challenge area are not put on it
+                var usual = !ProgramGroup.InTerrain(entry);
                 rows.Add(new ProgramDocRow
                 {
                     Date = entry.Date, EndDate = entry.EndDate, Kind = entry.Kind,
                     DateText = DateText(entry, draft.MeetingDay),
                     Activity = entry.Activity,
                     Game = entry.Game,
-                    Location = Or(entry.Location, draft.DefaultLocation),
-                    ChallengeArea = AreaLabel(Or(entry.ChallengeArea, draft.DefaultChallengeArea)),
+                    Location = Or(entry.Location, usual ? draft.DefaultLocation : ""),
+                    ChallengeArea = AreaLabel(Or(entry.ChallengeArea, usual ? draft.DefaultChallengeArea : "")),
                     DutyPatrol = entry.Kind == ProgramRowKind.SectionNight ? ProgramPlanner.ShortPatrol(entry.Duty) : "",
-                    Leader = Or(entry.Leader, draft.DefaultLeader)
+                    Leader = Or(entry.Leader, usual ? draft.DefaultLeader : "")
                 });
             }
 
@@ -161,7 +163,7 @@ namespace Topo.Model.ProgramBuilder
         {
             var rows = ProgramPlanner.Nights(draft).Where(n => !n.Skipped).Concat(draft.Extras.Where(ProgramPlanner.IsDated))
                 .Where(r => r.Activity.Trim() != "")
-                .Select(r => Or(r.ChallengeArea, draft.DefaultChallengeArea).ToLowerInvariant()).ToList();
+                .Select(r => Or(r.ChallengeArea, ProgramGroup.InTerrain(r) ? "" : draft.DefaultChallengeArea).ToLowerInvariant()).ToList();
             var ideas = draft.Ideas.Select(i => i.ChallengeArea.ToLowerInvariant()).ToList();
             var known = Areas.Select(a => a.Key).ToHashSet();
             var summary = Areas.Select(a => new ProgramAreaSummary

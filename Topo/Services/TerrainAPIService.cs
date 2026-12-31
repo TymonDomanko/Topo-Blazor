@@ -46,6 +46,8 @@ namespace Topo.Services
         public Task<List<ProposedActivityModel>?> GetProposedActivitiesAsync(string unitId);
         // Adds an activity to the unit's calendar; what Terrain answered, as it did not need to be understood
         public Task<ProgramWriteResult> CreateUnitEventAsync(string unitId, object body);
+        // The same for the group's calendar
+        public Task<ProgramWriteResult> CreateGroupActivityAsync(string groupId, object body);
         // An activity as Terrain gives it, unread, to be sent back with changes; blank when it could not be read
         public Task<string> GetEventRawAsync(string eventId);
         // Changes an activity in Terrain to the whole of what the text says
@@ -387,6 +389,9 @@ namespace Topo.Services
 
         public Task<ProgramWriteResult> CreateUnitEventAsync(string unitId, object body)
             => SendProgramWrite(HttpMethod.Post, $"{eventsAddress}units/{unitId}/events", body);
+
+        public Task<ProgramWriteResult> CreateGroupActivityAsync(string groupId, object body)
+            => SendProgramWrite(HttpMethod.Post, $"{eventsAddress}groups/{groupId}/events", body);
 
         public async Task<string> GetEventRawAsync(string eventId)
         {
