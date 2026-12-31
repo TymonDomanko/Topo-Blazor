@@ -84,6 +84,8 @@ namespace Topo.Controller
         {
             UnitId = e.Value?.ToString() ?? "";
             _storageService.UnitId = UnitId;
+            // the unit left may still be loading, and must not show under this choice
+            _page.Cancel();
             Session = null;
             ClearChoice();
             Notice = null;
