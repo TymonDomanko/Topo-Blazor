@@ -683,7 +683,7 @@ namespace Topo.Services
                 if (report.EventsLeftOut > 0)
                 {
                     row++;
-                    sheet.Range[row, 1].Text = $"{report.EventsLeftOut} {(report.EventsLeftOut == 1 ? "event" : "events")} with no attendance recorded {(report.EventsLeftOut == 1 ? "is" : "are")} left out.";
+                    sheet.Range[row, 1].Text = $"{report.EventsLeftOut} {(report.EventsLeftOut == 1 ? "event" : "events")} with no attendance recorded for the unit {(report.EventsLeftOut == 1 ? "is" : "are")} left out.";
                 }
 
                 if (report.EventsCounted == 0)
