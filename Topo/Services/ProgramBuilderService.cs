@@ -213,7 +213,7 @@ namespace Topo.Services
 
         // The unit's calendar, found among all the user has, whether or not they are switched on in Terrain. Reading it switches it on and the others off,
         // and puts them back as they were afterwards.
-        private string? CalendarFor(string unitId, Dictionary<string, string> calendars) => CalendarMatcher.FindForUnit(calendars, unitId, ProfileOf(unitId)?.unit?.name);
+        private string? CalendarFor(string unitId, Dictionary<string, string> calendars) => CalendarMatcher.FindForUnit(CalendarMatcher.WithoutGroup(calendars, ProfileOf(unitId)?.group?.id), unitId, ProfileOf(unitId)?.unit?.name);
 
         private Profile? ProfileOf(string unitId) => _storageService.GetProfilesResult?.profiles?.FirstOrDefault(p => p.unit?.id == unitId);
 
