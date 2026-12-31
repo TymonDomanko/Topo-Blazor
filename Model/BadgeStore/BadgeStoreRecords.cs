@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Topo.Model.YearsOfService;
 
 namespace Topo.Model.BadgeStore
 {
@@ -39,7 +40,9 @@ namespace Topo.Model.BadgeStore
     //   {"v":1,"t":"revoke","m":"<member id>","a":"<award id>"}
     // For one member and award the latest comment wins: an award sets the record and a revoke removes it.
     // Only comments written by someone the caller trusts (an adult leader) are used, because at group level everyone in the
-    // group can open the event and write comments.
+    // group can open the event and write comments. The one exception is a Years of Service badge handed over: Unit Council youth
+    // record those too, and Terrain doesn't say who was on the council in the past, so one counts whoever wrote it. It can't
+    // replace a record that is already there, and only a trusted author can revoke one.
     public static class BadgeStoreReader
     {
         private const string DateFormat = "yyyy-MM-dd";
@@ -67,12 +70,20 @@ namespace Topo.Model.BadgeStore
                     }
                     continue;
                 }
+                var key = (member, award);
                 if (!isTrustedAuthor(comment.member.id))
                 {
-                    contents.IgnoredUntrustedAuthor++;
-                    continue;
+                    var isBadgeHandedOver = kind == "award" && presented.HasValue && YearsOfServiceAwards.IsYearsOfService(award);
+                    if (!isBadgeHandedOver)
+                    {
+                        contents.IgnoredUntrustedAuthor++;
+                        continue;
+                    }
+                    if (latest.TryGetValue(key, out var existing) && existing != null)
+                    {
+                        continue;
+                    }
                 }
-                var key = (member, award);
                 if (kind == "revoke")
                 {
                     latest[key] = null;
