@@ -30,7 +30,11 @@ namespace Topo.Controller
         public IMembersService _membersService { get; set; }
 
         public OASPageViewModel model = new OASPageViewModel();
-        public bool Loading;
+        // What is being read or made: what the unit's Scouts have been awarded, the worksheets on the screen, or a download
+        private bool _readingUnit;
+        private bool _readingSheets;
+        private bool _downloading;
+        public bool Loading => _readingUnit || _readingSheets || _downloading;
         public string Progress = "";
         // The branches the skills have taken at the chosen level, for the leader to pick from
         public List<OasBranchChoice> BranchChoices = new List<OasBranchChoice>();
@@ -85,6 +89,15 @@ namespace Topo.Controller
         // The unit's Scouts and what they have been awarded are read so levels everyone already has can be left out
         internal async Task UnitChange(string unitId)
         {
+            // worksheets still being read are overtaken
+            _viewId++;
+            _readingSheets = false;
+            if (unitId != model.UnitId)
+            {
+                // the unit left is not shown under the new one while that is read
+                _shown = new List<OASWorksheetAnswers>();
+                Layout();
+            }
             model.UnitId = unitId;
             _storageService.UnitId = unitId;
             model.UnitName = _storageService.UnitName;
@@ -94,14 +107,14 @@ namespace Topo.Controller
             var loadId = ++_loadId;
             if (string.IsNullOrEmpty(unitId))
             {
-                Loading = false;
+                _readingUnit = false;
                 Progress = "";
                 Recalculate();
                 await ShowWorksheets();
                 return;
             }
 
-            Loading = true;
+            _readingUnit = true;
             Progress = "what the Scouts have been awarded";
             try
             {
@@ -125,7 +138,7 @@ namespace Topo.Controller
             {
                 if (loadId == _loadId)
                 {
-                    Loading = false;
+                    _readingUnit = false;
                     Progress = "";
                     Recalculate();
                 }
@@ -181,25 +194,30 @@ namespace Topo.Controller
         private void Layout() => Sheets = OasWorksheetLayout.Build(_shown, model.BreakByPatrol);
 
         // What was read for a stage depends on the unit and on these options
-        private string ReadKey(OASStageListModel stage) => $"{stage.TemplateLink}|{model.HideCompletedMembers}|{model.SuppressLastName}";
+        private static string ReadKey(OASStageListModel stage, string unitId, bool hideCompletedMembers, bool suppressLastName) =>
+            $"{unitId}|{stage.TemplateLink}|{hideCompletedMembers}|{suppressLastName}";
 
         // Makes the worksheets on the screen for what is picked, reading only the stages not read yet. A read that has been overtaken by a
         // newer choice stops there, so the screen always follows the latest choice.
         private async Task ShowWorksheets()
         {
             var viewId = ++_viewId;
-            if (!CanMake)
+            // whatever was being read for the choice before this one has been overtaken
+            _readingSheets = false;
+            if (string.IsNullOrEmpty(model.UnitId) || Selection.Included.Count == 0)
             {
-                if (string.IsNullOrEmpty(model.UnitId) || Selection.Included.Count == 0)
-                {
-                    _shown = new List<OASWorksheetAnswers>();
-                    Layout();
-                }
+                _shown = new List<OASWorksheetAnswers>();
+                Layout();
+                return;
+            }
+            if (_readingUnit)
+            {
+                // the worksheets are shown once the unit has been read
                 return;
             }
 
             model.ErrorMessage = "";
-            Loading = true;
+            _readingSheets = true;
             await InvokeAsync(StateHasChanged);
             try
             {
@@ -222,7 +240,7 @@ namespace Topo.Controller
             {
                 if (viewId == _viewId)
                 {
-                    Loading = false;
+                    _readingSheets = false;
                     Progress = "";
                 }
             }
@@ -231,17 +249,21 @@ namespace Topo.Controller
         // The answers for the stages, from what has been read already and reading the rest. Null if a newer choice (viewId) took over.
         private async Task<List<OASWorksheetAnswers>?> ReadWorksheets(List<OASStageListModel> stages, int? viewId)
         {
-            _storageService.SuppressLastName = model.SuppressLastName;
+            // as they were when the read started, whatever is picked while it goes on
+            var unitId = model.UnitId;
+            var hideCompletedMembers = model.HideCompletedMembers;
+            var suppressLastName = model.SuppressLastName;
+            _storageService.SuppressLastName = suppressLastName;
             var all = new List<OASWorksheetAnswers>();
             for (var i = 0; i < stages.Count; i++)
             {
-                var key = ReadKey(stages[i]);
+                var key = ReadKey(stages[i], unitId, hideCompletedMembers, suppressLastName);
                 if (!_answers.TryGetValue(key, out var answers))
                 {
                     Progress = $"{stages[i].SelectListItemText} ({i + 1} of {stages.Count})";
                     await InvokeAsync(StateHasChanged);
                     var templateList = await _oasService.GetOASTemplate(stages[i].TemplateLink.Replace("/latest.json", ""));
-                    answers = await _oasService.GenerateOASWorksheetAnswers(model.UnitId, stages[i], model.HideCompletedMembers, templateList);
+                    answers = await _oasService.GenerateOASWorksheetAnswers(unitId, stages[i], hideCompletedMembers, templateList);
                     if (viewId != null && viewId != _viewId)
                     {
                         return null;
@@ -279,18 +301,20 @@ namespace Topo.Controller
             }
 
             model.ErrorMessage = "";
-            Loading = true;
+            _downloading = true;
             try
             {
-                // what is on the screen is made from the same reads, so it is not read twice
-                var sortedAnswers = await ReadWorksheets(Selection.Included.ToList(), null) ?? new List<OASWorksheetAnswers>();
-
+                // the unit it is for, as another may be picked while it is made
                 var groupName = _storageService.GroupName ?? "";
                 var unitName = _storageService.UnitName ?? "";
+                var section = _storageService.Section;
+
+                // what is on the screen is made from the same reads, so it is not read twice
+                var sortedAnswers = await ReadWorksheets(Selection.Included.ToList(), null) ?? new List<OASWorksheetAnswers>();
                 Progress = "the worksheet";
                 await InvokeAsync(StateHasChanged);
-                var report = await _reportService.GetOASWorksheetReport(groupName, _storageService.Section, unitName, outputType, JsonConvert.SerializeObject(sortedAnswers), model.BreakByPatrol, model.FormatLikeTerrain);
-                var fileName = $"OAS_Worksheet_{model.UnitName.Replace(' ', '_')}.{extension}";
+                var report = await _reportService.GetOASWorksheetReport(groupName, section, unitName, outputType, JsonConvert.SerializeObject(sortedAnswers), model.BreakByPatrol, model.FormatLikeTerrain);
+                var fileName = $"OAS_Worksheet_{unitName.Replace(' ', '_')}.{extension}";
 
                 // Send the data to JS to actually download the file
                 await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, contentType, report);
@@ -301,8 +325,11 @@ namespace Topo.Controller
             }
             finally
             {
-                Loading = false;
-                Progress = "";
+                _downloading = false;
+                if (!Loading)
+                {
+                    Progress = "";
+                }
             }
         }
     }
