@@ -63,6 +63,8 @@ namespace Topo.Controller
         // When the members on show were read
         public DateTime? MembersReadUtc;
 
+        // Counts the units loaded, so one that has been overtaken by a later choice changes nothing on the board
+        private int _loadId;
         private string? _draggedMemberId;
         private List<string> _originalPatrolNames = new();
         private Dictionary<string, string> _patrolColorOverrides = new();
@@ -89,11 +91,14 @@ namespace Topo.Controller
 
         internal async Task UnitChange(string unitId)
         {
+            var loadId = ++_loadId;
+            var anotherUnit = unitId != model.UnitId;
             model.UnitId = unitId;
             _storageService.UnitId = unitId;
             model.UnitName = _storageService.UnitName;
-            if (string.IsNullOrEmpty(unitId))
+            if (anotherUnit || string.IsNullOrEmpty(unitId))
             {
+                // the board is cleared straight away, so the unit left is not shown under the new one while that is read
                 model.Members = new List<PatrolPlannerMember>();
                 model.PatrolNames = new List<string>();
                 _originalPatrolNames = new List<string>();
@@ -101,15 +106,27 @@ namespace Topo.Controller
                 MembersReadUtc = null;
                 _auto.Stop();
                 _attendance.Cancel();
+            }
+            if (string.IsNullOrEmpty(unitId))
+            {
                 return;
             }
 
-            _patrolColorOverrides = await _localStorageService.GetItemAsync<Dictionary<string, string>>($"{unitId}_PatrolColors") ?? new Dictionary<string, string>();
+            var colours = await _localStorageService.GetItemAsync<Dictionary<string, string>>($"{unitId}_PatrolColors") ?? new Dictionary<string, string>();
+            if (loadId != _loadId)
+            {
+                return;
+            }
+            _patrolColorOverrides = colours;
 
             List<MemberListModel> allMembers;
             using (var ownScope = CacheScope.Current == null ? CacheScope.Begin(CacheMode.Fresh) : null)
             {
                 allMembers = await _membersService.GetMembersAsync(unitId);
+                if (loadId != _loadId)
+                {
+                    return;
+                }
                 MembersReadUtc = CacheScope.Current!.OldestUtc;
             }
             model.Members = allMembers

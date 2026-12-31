@@ -37,6 +37,14 @@ namespace Topo.Services
         public Task<List<ProposedActivityModel>?> GetProposedActivities(DateTime? since = null);
     }
 
+    // Terrain did not say which calendars are switched on, so they can't be switched for a read and put back
+    public class CalendarsNotReadException : Exception
+    {
+        public CalendarsNotReadException() : base("Couldn't read the calendars from Terrain.")
+        {
+        }
+    }
+
     public class ProgramService : IProgramService
     {
         private readonly StorageService _storageService;
@@ -74,12 +82,23 @@ namespace Topo.Services
         }
 
         // What the user has switched on now, kept to put back; while the calendars are switched it is what was kept before they were
-        private async Task ReadCalendars()
+        // Gives false when Terrain did not give them.
+        private async Task<bool> ReadCalendars()
         {
             var read = await _terrainAPIService.GetCalendarsAsync(GetUser());
             if (!_switched && read != null)
             {
                 _getCalendarsResultModel = read;
+            }
+            return read != null;
+        }
+
+        // Without knowing what is on now there is nothing to put back, so the calendars are not switched at all
+        private async Task ReadCalendarsToSwitch()
+        {
+            if (!await ReadCalendars())
+            {
+                throw new CalendarsNotReadException();
             }
         }
 
@@ -89,7 +108,16 @@ namespace Topo.Services
             var key = $"{_storageService.CacheKeyPrefix}|list|{calendars}|{from:yyyy-MM-dd}|{to:yyyy-MM-dd}";
             return _dataCache.CheckedReadAsync(key, async () =>
             {
-                var events = (await read())?.ToList();
+                List<Event>? events;
+                try
+                {
+                    events = (await read())?.ToList();
+                }
+                catch (CalendarsNotReadException)
+                {
+                    // the calendars were left alone, so there is no list, the same as when Terrain does not give one
+                    events = null;
+                }
                 // an event whose entry in the list is new or has changed has what was kept of it dropped, so that it is read again
                 foreach (var listed in events ?? new List<Event>())
                 {
@@ -145,7 +173,7 @@ namespace Topo.Services
         public async Task SetCalendar(string calendarId)
         {
             // what is on at this moment is what is put back, not what was on when the page was opened
-            await ReadCalendars();
+            await ReadCalendarsToSwitch();
             //Deep copy calendar to allow reset
             var serialisedCalendar = JsonConvert.SerializeObject(_getCalendarsResultModel);
             var calendars = JsonConvert.DeserializeObject<GetCalendarsResultModel>(serialisedCalendar);
@@ -167,7 +195,7 @@ namespace Topo.Services
         public async Task SetCalendar(string[] calendarIds)
         {
             // what is on at this moment is what is put back, not what was on when the page was opened
-            await ReadCalendars();
+            await ReadCalendarsToSwitch();
             //Deep copy calendar to allow reset
             var serialisedCalendar = JsonConvert.SerializeObject(_getCalendarsResultModel);
             var calendars = JsonConvert.DeserializeObject<GetCalendarsResultModel>(serialisedCalendar);

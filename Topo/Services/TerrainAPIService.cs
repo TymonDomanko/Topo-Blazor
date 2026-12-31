@@ -264,7 +264,12 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}members/{userId}/calendars";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            // null when Terrain did not give the calendars: an error read as an account with none would be sent back as the selection
+            if (!succeeded)
+            {
+                return null;
+            }
             var getCalendarsResultModel = DeserializeObject<GetCalendarsResultModel>(result);
 
             return getCalendarsResultModel;

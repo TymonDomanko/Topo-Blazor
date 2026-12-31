@@ -87,10 +87,19 @@ namespace Topo.Controller
         private async Task PopulateMembers()
         {
             using var scope = CacheScope.Begin(CacheMode.Fresh);
-            model.Members = string.IsNullOrEmpty(model.UnitId) && _storageService.IsLeader
-                ? new List<MemberListModel>()
-                : (await _membersService.GetMembersOrOnlyMeAsync(model.UnitId))
-                    .OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
+            var unitId = model.UnitId;
+            model.Members = new List<MemberListModel>();
+            if (string.IsNullOrEmpty(unitId) && _storageService.IsLeader)
+            {
+                return;
+            }
+            var members = await _membersService.GetMembersOrOnlyMeAsync(unitId);
+            // another unit was picked while this one was read; that unit's own read decides who is listed
+            if (unitId != model.UnitId)
+            {
+                return;
+            }
+            model.Members = members.OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
         }
 
         internal async Task MemberChange(ChangeEventArgs e) => await LoadMember(e.Value?.ToString() ?? "");
