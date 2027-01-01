@@ -5,3 +5,20 @@
 
 <h2>Logout</h2>
 
+@if (SavedWork.Count > 0)
+{
+    <p>You are logged out.</p>
+    <p>Work saved in this browser is still here, and has people's names in it:</p>
+    <ul id="saved-work">
+        @foreach (var saved in SavedWork)
+        {
+            <li>@saved</li>
+        }
+    </ul>
+    <p>If this is a shared computer, remove it. Terrain has no copy, so it can't be brought back.</p>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" id="keep-saved" href="login">Keep it</a>
+        <button type="button" class="btn btn-outline-danger" id="remove-saved" @onclick="RemoveSavedWorkClick">Remove it</button>
+    </div>
+}
+
