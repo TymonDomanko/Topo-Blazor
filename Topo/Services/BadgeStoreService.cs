@@ -1,13 +1,15 @@
 using Topo.Model.AdditionalAwards;
 using Newtonsoft.Json;
 using Topo.Model.BadgeStore;
+using Topo.Model.Common;
 using Topo.Model.Program;
 
 namespace Topo.Services
 {
     public interface IBadgeStoreService
     {
-        // The group's store events (normally one), found with the group calendar switched on and put back afterwards
+        // The group's store events (normally one), found with the group calendar switched on and put back afterwards. Like everything here that
+        // reads, it throws when Terrain cannot be read, so that is not taken for there being none; the ones that write say so in their result.
         Task<List<Event>> FindStoreEventsAsync(string userId, string groupId);
         // Every record in the group's store, from comments written by someone isTrustedAuthor accepts
         Task<BadgeStoreContents> ReadAsync(string userId, string groupId, Func<string, bool> isTrustedAuthor);
@@ -43,7 +45,11 @@ namespace Topo.Services
             {
                 // Read the selection now, not from an earlier page, so what is put back is what the leader has at this moment
                 var original = await _terrainAPIService.GetCalendarsAsync(userId);
-                var changed = original == null ? null : BadgeStoreCalendars.WithGroupCalendarOn(original, groupId);
+                if (original == null)
+                {
+                    throw new TerrainReadException("the calendars", 0);
+                }
+                var changed = BadgeStoreCalendars.WithGroupCalendarOn(original, groupId);
                 if (changed != null)
                 {
                     await _terrainAPIService.PutCalendarsAsync(userId, changed);
@@ -51,13 +57,17 @@ namespace Topo.Services
                 try
                 {
                     var events = await _terrainAPIService.GetEventsAsync(userId, BadgeStoreSpec.SearchFromUtc, BadgeStoreSpec.SearchToUtc);
-                    return (events?.results ?? new Event[0]).Where(e => BadgeStoreSpec.IsStoreEvent(e, groupId)).ToList();
+                    if (events == null)
+                    {
+                        throw new TerrainReadException("the events", 0);
+                    }
+                    return (events.results ?? new Event[0]).Where(e => BadgeStoreSpec.IsStoreEvent(e, groupId)).ToList();
                 }
                 finally
                 {
                     if (changed != null)
                     {
-                        await _terrainAPIService.PutCalendarsAsync(userId, original!);
+                        await _terrainAPIService.PutCalendarsAsync(userId, original);
                     }
                 }
             }
@@ -80,7 +90,7 @@ namespace Topo.Services
             var comments = new List<EventComment>();
             foreach (var storeEvent in storeEvents)
             {
-                var read = await _terrainAPIService.GetEventCommentsAsync(storeEvent.id);
+                var read = await _terrainAPIService.GetEventCommentsAsync(storeEvent.id) ?? throw new TerrainReadException("the records", 0);
                 foreach (var comment in read.results)
                     comment.EventId = storeEvent.id;
                 comments.AddRange(read.results);
@@ -90,7 +100,15 @@ namespace Topo.Services
 
         public async Task<BadgeStoreWriteResult> CreateStoreEventAsync(string userId, string userName, string groupId)
         {
-            var existing = BadgeStoreWrites.ChooseWriteEvent(await FindStoreEventsAsync(userId, groupId));
+            Event? existing;
+            try
+            {
+                existing = BadgeStoreWrites.ChooseWriteEvent(await FindStoreEventsAsync(userId, groupId));
+            }
+            catch (TerrainReadException ex)
+            {
+                return Failed($"{ex.Message} Nothing was created, as the group may already have a records event. Try again in a moment.");
+            }
             if (existing != null)
             {
                 return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.StoreAlreadyExists, EventId = existing.id, Message = "The group already has a store event." };
@@ -127,14 +145,23 @@ namespace Topo.Services
                 return Failed("A member and an award are needed.");
             }
 
-            var events = await FindStoreEventsAsync(userId, groupId);
-            var storeEvent = BadgeStoreWrites.ChooseWriteEvent(events);
-            if (storeEvent == null)
+            Event? storeEvent;
+            BadgeStoreContents current;
+            try
             {
-                return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.NoStoreEvent, Message = "The group has no store event yet." };
+                var events = await FindStoreEventsAsync(userId, groupId);
+                storeEvent = BadgeStoreWrites.ChooseWriteEvent(events);
+                if (storeEvent == null)
+                {
+                    return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.NoStoreEvent, Message = "The group has no store event yet." };
+                }
+                current = await ReadEventsAsync(events, isTrustedAuthor);
             }
-
-            var current = await ReadEventsAsync(events, isTrustedAuthor);
+            catch (TerrainReadException ex)
+            {
+                // without what is there already, there is no telling whether it has been recorded
+                return Failed($"{ex.Message} Nothing was changed.");
+            }
             if (BadgeStoreWrites.IsAlreadyRecorded(current, memberId, awardId, awarded, presented))
             {
                 return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.AlreadyRecorded, EventId = storeEvent.id, Message = "The store already says this." };
@@ -145,14 +172,23 @@ namespace Topo.Services
 
         public async Task<BadgeStoreWriteResult> RevokeAsync(string userId, string groupId, string memberId, string awardId, Func<string, bool> isTrustedAuthor)
         {
-            var events = await FindStoreEventsAsync(userId, groupId);
-            var storeEvent = BadgeStoreWrites.ChooseWriteEvent(events);
-            if (storeEvent == null)
+            Event? storeEvent;
+            BadgeStoreContents current;
+            try
             {
-                return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.NoStoreEvent, Message = "The group has no store event yet." };
+                var events = await FindStoreEventsAsync(userId, groupId);
+                storeEvent = BadgeStoreWrites.ChooseWriteEvent(events);
+                if (storeEvent == null)
+                {
+                    return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.NoStoreEvent, Message = "The group has no store event yet." };
+                }
+                current = await ReadEventsAsync(events, isTrustedAuthor);
             }
-
-            var current = await ReadEventsAsync(events, isTrustedAuthor);
+            catch (TerrainReadException ex)
+            {
+                // without what is there already, there is no telling whether it has been recorded
+                return Failed($"{ex.Message} Nothing was changed.");
+            }
             if (!BadgeStoreWrites.HasRecord(current, memberId, awardId))
             {
                 return new BadgeStoreWriteResult { Outcome = BadgeStoreWriteOutcome.NothingToRevoke, EventId = storeEvent.id, Message = "There is no record to take back." };
@@ -179,7 +215,7 @@ namespace Topo.Services
             }
 
             var read = await _terrainAPIService.GetEventCommentsAsync(eventId);
-            var ours = read.results.Where(c => c.text == text && c.member.id == userId).OrderByDescending(c => c.created_datetime).FirstOrDefault();
+            var ours = read?.results.Where(c => c.text == text && c.member.id == userId).OrderByDescending(c => c.created_datetime).FirstOrDefault();
             if (ours == null)
             {
                 return Failed("Terrain accepted the record but it could not be read back. Check the store before trying again.");
