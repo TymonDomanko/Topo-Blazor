@@ -4,7 +4,6 @@ using Newtonsoft.Json;
 using System.Globalization;
 using Topo.Model;
 using Topo.Model.Approvals;
-using Topo.Model.Members;
 
 namespace Topo.Services
 {
@@ -23,17 +22,15 @@ namespace Topo.Services
     }
     public class ApprovalsService : IApprovalsService
     {
-        private readonly IMembersService _memberService;
         private readonly ITerrainAPIService _terrainAPIService;
         private readonly ILocalStorageService _localStorageService;
         private readonly StorageService _storageService;
         // Template files do not change while the page is open
         private readonly Dictionary<string, string> _templates = new();
 
-        public ApprovalsService(IMembersService membersService, ITerrainAPIService terrainAPIService, ILocalStorageService localStorageService, StorageService storageService)
+        public ApprovalsService(ITerrainAPIService terrainAPIService, ILocalStorageService localStorageService, StorageService storageService)
         {
             _storageService = storageService;
-            _memberService = membersService;
             _terrainAPIService = terrainAPIService;
             _localStorageService = localStorageService;
         }
@@ -172,8 +169,6 @@ namespace Topo.Services
             var finalisedApprovals = await _terrainAPIService.GetUnitApprovals(unitId, "finalised");
             var approvals = finalisedApprovals.results.Concat(pendingApprovals.results).ToList();
             var achievementApprovals = approvals.GroupBy(r => r.achievement.id).ToList();
-            progress?.Invoke("the members");
-            var memberList = await _memberService.GetMembersAsync(unitId);
             List<ApprovalsListModel> approvalList = new List<ApprovalsListModel>();
             foreach (var result in achievementApprovals)
             {
@@ -225,17 +220,10 @@ namespace Topo.Services
                                 }
                                 break;
                             case "award":
-                                // need to check if action.member_id is a leader
-                                var actionMember = memberList.Where(m => m.id == action.member_id).FirstOrDefault();
-                                bool isLeader = actionMember != null && actionMember.isAdultLeader == 1;
-                                if (isLeader)
+                                if (action.IsAwarded())
                                 {
                                     awardedDate = string.IsNullOrEmpty(action.date_awarded) ? action.time.ToShortDateString() : action.date_awarded;
-                                    approvalItem.presented_date = action.time;
-                                    if (!string.IsNullOrEmpty(action.date_awarded))
-                                    {
-                                        approvalItem.presented_date = DateTime.ParseExact(action.date_awarded, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                                    }
+                                    approvalItem.presented_date = action.PresentedDate();
                                 }
                                 break;
                         }

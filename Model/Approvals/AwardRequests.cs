@@ -106,7 +106,7 @@ namespace Topo.Model.Approvals
                 .Where(r => string.Equals(r.submission.type, "award", StringComparison.OrdinalIgnoreCase))
                 .ToList();
             bool AlreadyDealtWith(Result r) =>
-                r.submission.actioned_by.Any(a => string.Equals(a.outcome, "awarded", StringComparison.OrdinalIgnoreCase))
+                r.submission.actioned_by.Any(a => a.IsAwarded())
                 || (!string.IsNullOrEmpty(currentMemberId) && r.submission.actioned_by.Any(a => a.member_id == currentMemberId));
             var people = awards
                 .Where(r => !AlreadyDealtWith(r))
