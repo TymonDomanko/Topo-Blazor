@@ -32,6 +32,16 @@ namespace Topo.Model.ProgramBuilder
         public bool Skipped { get; set; }
         // The event in Terrain this row was filled in from, so it is not put in Terrain again; blank for one that is only in the program
         public string TerrainEventId { get; set; } = string.Empty;
+        // For the whole group: it is on the group's calendar in Terrain (or goes there), not the unit's
+        public bool ForGroup { get; set; }
+        // For a joint night or activity: the other units it is for, and the event each has in Terrain (blank until it is added)
+        public Dictionary<string, string> Joint { get; set; } = new Dictionary<string, string>();
+        // The units it was taken off again, so another unit's program does not make it joint once more
+        public List<string> NotJoint { get; set; } = new List<string>();
+        // For the group's and the joint ones, which others change too: this row and its event as they were when last the same (see ProgramGroup), so
+        // that a change made in Terrain is taken up unless the row has been changed here
+        public string RowAsRead { get; set; } = string.Empty;
+        public string EventAsRead { get; set; } = string.Empty;
         // community, outdoors, creative or personal_growth; needed to put the activity in Terrain
         public string ChallengeArea { get; set; } = string.Empty;
         // "HH:mm"; blank to use the program's usual times for this kind of row
@@ -108,6 +118,9 @@ namespace Topo.Model.ProgramBuilder
         public string DefaultChallengeArea { get; set; } = string.Empty;
         // What has been filled in for a section night, by its date (yyyy-MM-dd), kept when the dates are changed
         public Dictionary<string, ProgramRow> NightEdits { get; set; } = new Dictionary<string, ProgramRow>();
+        // The other units' copies of joint activities that are not in the program just now (it was cleared, or one moved to another day), by this
+        // unit's event, to be put back on the row the event fills
+        public Dictionary<string, Dictionary<string, string>> JointLinks { get; set; } = new Dictionary<string, Dictionary<string, string>>();
         // The ideas not yet on a night
         public List<ProgramIdea> Ideas { get; set; } = new List<ProgramIdea>();
         // The youth's proposals already offered as ideas, whether still among them, on a night or taken off, so each is offered once

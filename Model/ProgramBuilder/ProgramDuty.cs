@@ -18,6 +18,7 @@ namespace Topo.Model.ProgramBuilder
         public static DutyCycle? CycleFrom(IEnumerable<GetEventResultModel> inTerrain, DateTime before, List<string> patrols)
         {
             var seen = inTerrain
+                .Where(e => !ProgramGroup.IsGroupEvent(e))
                 .Where(e => !e.status.Contains("cancel", StringComparison.OrdinalIgnoreCase) && Local(e.start_datetime).Date < before.Date)
                 .Select(e => (Start: e.start_datetime, Duty: Known(ProgramDescription.Duty(e.description), patrols)))
                 .Where(x => x.Duty != "").OrderByDescending(x => x.Start).Select(x => x.Duty).ToList();

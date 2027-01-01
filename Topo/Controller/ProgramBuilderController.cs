@@ -4,6 +4,7 @@ using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using System.Text;
 using Topo.Model.Common;
+using Topo.Model.Login;
 using Topo.Model.Program;
 using Topo.Model.ProgramBuilder;
 using Topo.Model.ReportGeneration;
@@ -24,6 +25,8 @@ namespace Topo.Controller
 
         [Inject]
         public IProgramBuilderService _programBuilderService { get; set; }
+        [Inject]
+        public IUnitCouncilService _unitCouncilService { get; set; }
 
         [Inject]
         public IReportService _reportService { get; set; }
@@ -66,6 +69,16 @@ namespace Topo.Controller
 
         public ProgramDocument Document => ProgramLayout.Build(draft);
         public List<ProgramRow> Nights => ProgramPlanner.Nights(draft);
+        private IEnumerable<Profile> Profiles => _storageService.GetProfilesResult?.profiles ?? new Profile[0];
+        private string UnitGroupId => Profiles.FirstOrDefault(p => p.unit?.id == UnitId)?.group?.id ?? "";
+        // Only a group leader can change what is on the group's calendar
+        public bool CanEditGroup => _storageService.IsLeader && UserRoles.IsGroupLeader(Profiles, UnitGroupId);
+        // The other units the leader has a role in that lets them change its calendar, for an activity to be joint with
+        public IEnumerable<KeyValuePair<string, string>> JointUnits => _storageService.IsLeader && Profiles.Any(p => p.unit?.id == UnitId && UserRoles.CanWriteUnit(p))
+            ? Units.Where(u => u.Key != UnitId && Profiles.Any(p => p.unit?.id == u.Key && UserRoles.CanWriteUnit(p)))
+            : Enumerable.Empty<KeyValuePair<string, string>>();
+        public string UnitNameOf(string unitId) => Units.TryGetValue(unitId, out var name) ? name : "another unit";
+        public bool IsLocked(ProgramRow row) => ProgramGroup.Locked(row, CanEditGroup);
         public string UnitName => Units.TryGetValue(UnitId, out var name) ? name : "";
         // The leaders who can be put in charge: those in the unit's membership by first name, except one whose contact has been renamed, who goes by
         // that name; and the contacts who are not from the membership
@@ -88,6 +101,10 @@ namespace Topo.Controller
                 return;
             }
 
+            if (_storageService.IsLeader)
+            {
+                _ = PutCouncilsRight();
+            }
             GroupName = _storageService.GroupNameDisplay;
             Units = _storageService.Units ?? new Dictionary<string, string>();
             // the unit already chosen this session, else the one used here last time, so the program is there again when the page is opened
@@ -105,6 +122,27 @@ namespace Topo.Controller
                 await LoadUnit(unitId);
             }
         }
+
+        // Takes the leader off a unit council that they were left on when the page was closed part way through a push
+        private async Task PutCouncilsRight()
+        {
+            try
+            {
+                var visit = await _unitCouncilService.PutRightAsync();
+                if (visit != null && (visit.Left.Count > 0 || visit.Warning != ""))
+                {
+                    CouncilMessage = visit.Warning != "" ? visit.Warning
+                        : $"You had been left on the Unit Council of {string.Join(" and ", visit.Left)} when Topo was closed during a push, and have been taken off it.";
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception)
+            {
+                // it is tried again when the page is next opened
+            }
+        }
+
+        public string CouncilMessage { get; private set; } = "";
 
         private const string LastUnitKey = "ProgramBuilder_LastUnit";
 
@@ -302,7 +340,14 @@ namespace Topo.Controller
 
             // the duty cycle carries on from where this program ended
             var next = ProgramDuty.NextAfterProgram(draft);
-            draft = NewDraft(draft);
+            var last = draft;
+            draft = NewDraft(last);
+            // what is on other units' calendars too is still joint when it is filled in again
+            draft.JointLinks = last.JointLinks;
+            foreach (var row in last.NightEdits.Values.Concat(last.Extras).Where(r => r.TerrainEventId != "" && r.Joint.Count > 0))
+            {
+                draft.JointLinks[row.TerrainEventId] = row.Joint;
+            }
             if (next != "")
             {
                 draft.FirstDutyPatrol = next;
@@ -322,11 +367,11 @@ namespace Topo.Controller
             var loadId = _loadId;
             try
             {
-                var events = await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-120), draft.Start.AddDays(-1)) ?? new List<GetEventResultModel>();
+                var events = (await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-120), draft.Start.AddDays(-1), withGroup: false))?.Events ?? new List<GetEventResultModel>();
                 var cycle = ProgramDuty.CycleFrom(events, draft.Start, draft.DutyPatrols);
                 if (cycle == null)
                 {
-                    var older = await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-485), draft.Start.AddDays(-121));
+                    var older = (await _programBuilderService.GetTerrainEvents(UnitId, draft.Start.AddDays(-485), draft.Start.AddDays(-121), withGroup: false))?.Events;
                     cycle = ProgramDuty.CycleFrom(events.Concat(older ?? new List<GetEventResultModel>()), draft.Start, draft.DutyPatrols);
                 }
                 if (loadId != _loadId)
@@ -430,12 +475,13 @@ namespace Topo.Controller
                     // the youth's proposals are offered as ideas whether or not the unit has a calendar to read; they are asked for together with the events
                     // as neither needs the other
                     var proposalsTask = fill ? _programBuilderService.GetProposals(UnitId) : Task.FromResult<List<ProposedActivityModel>?>(null);
-                    var eventsTask = _programBuilderService.GetTerrainEvents(UnitId, draft.Start, draft.End,
+                    var eventsTask = _programBuilderService.GetTerrainEvents(UnitId, draft.Start, draft.End, withGroup: true,
                         step => { if (!cancellationToken.IsCancellationRequested) { Progress = step; InvokeAsync(StateHasChanged); } }, cancellationToken);
                     await Task.WhenAll(proposalsTask, eventsTask);
+                    var otherPrograms = fill ? await OtherPrograms() : new Dictionary<string, ProgramDraft>();
                     // before anything is changed, as the program on the page may be another unit's by now
                     cancellationToken.ThrowIfCancellationRequested();
-                    var events = eventsTask.Result;
+                    var events = eventsTask.Result?.Events;
                     var ideasAdded = proposalsTask.Result == null ? 0 : ProgramIdeas.AddProposals(draft, proposalsTask.Result);
                     var ideasNote = ideasAdded == 0 ? "" : $" {ideasAdded} {(ideasAdded == 1 ? "idea" : "ideas")} from the youth's proposals.";
                     if (events == null)
@@ -459,11 +505,17 @@ namespace Topo.Controller
                     _terrainEvents = events;
                     if (fill)
                     {
-                        var (filled, added) = ProgramFill.Apply(draft, events);
+                        var (filled, added) = ProgramFill.Apply(draft, events, eventsTask.Result!.GroupRead, CanEditGroup);
+                        ProgramJoint.LinkFrom(draft, UnitId, otherPrograms);
+                        ProgramFill.MarkRead(draft, events);
                         var places = ProgramFill.AddProgramLocations(draft);
                         Message = filled + added + places == 0
                             ? "Nothing new in Terrain to fill in." + ideasNote
                             : $"Filled in {filled} section {(filled == 1 ? "night" : "nights")}, added {added} {(added == 1 ? "activity" : "activities")} and {places} {(places == 1 ? "location" : "locations")} from Terrain." + ideasNote;
+                        if (!eventsTask.Result.GroupRead)
+                        {
+                            Message += " The group's calendar could not be found, so the group's activities are not shown.";
+                        }
                         await Save();
                     }
                     else
@@ -485,6 +537,28 @@ namespace Topo.Controller
                     }
                 }
             }, delayMilliseconds);
+        }
+
+        // The programs saved on this device for the leader's other units
+        private async Task<Dictionary<string, ProgramDraft>> OtherPrograms()
+        {
+            var programs = new Dictionary<string, ProgramDraft>();
+            foreach (var unit in JointUnits.ToList())
+            {
+                try
+                {
+                    var saved = await _localStorageService.GetItemAsync<ProgramDraft>(StorageKey(unit.Key));
+                    if (saved != null)
+                    {
+                        programs[unit.Key] = saved;
+                    }
+                }
+                catch (Exception)
+                {
+                    // one that can't be read back has nothing to say
+                }
+            }
+            return programs;
         }
 
         internal async Task RefreshFromTerrainClick() => await ReadTerrain(fill: true);
@@ -722,10 +796,21 @@ namespace Topo.Controller
         public ProgramRow? MenuRow { get; private set; }
         public string MenuKind { get; private set; } = "";
 
+        // An activity with no part of the Scout Method chosen is asked for it on its night's card, and one that has some has the list under "more". While
+        // the list is open it stays where it was opened, so that the first tick does not take it away.
+        internal bool AsksMethodOnCard(ProgramRow row) => MenuRow == row && MenuKind == "method" ? _methodMenuOnCard : NeedsMethod(row);
+        private static bool NeedsMethod(ProgramRow row) => row.Activity.Trim() != "" && row.ScoutMethod.Count == 0;
+        private bool _methodMenuOnCard;
+
         internal void OpenMenu(ProgramRow row, string kind)
         {
+            if (IsLocked(row))
+            {
+                return;
+            }
             MenuRow = row;
             MenuKind = kind;
+            _methodMenuOnCard = NeedsMethod(row);
         }
 
         internal void CloseMenu()
@@ -773,7 +858,7 @@ namespace Topo.Controller
                 }
                 else if (kind == "night" && TryNight(key, out var from))
                 {
-                    done = ProgramIdeas.Move(draft, from, night);
+                    done = ProgramIdeas.Move(draft, from, night, CanEditGroup);
                 }
             }
             else if (onto == "ideas" && kind == "night" && TryNight(key, out var taken))
@@ -784,7 +869,83 @@ namespace Topo.Controller
             {
                 await Save();
             }
+            else if (new[] { key, to }.Any(k => draft.NightEdits.TryGetValue(k, out var held) && ProgramGroup.IsHeld(held)))
+            {
+                Message = "An activity on the group's calendar, or on another unit's as well, can't be put back in the ideas or replaced here. Delete it from Terrain first.";
+            }
             StateHasChanged();
+        }
+
+        // ---- the group's activities and joint ones
+
+        // Marks an activity not in Terrain yet as one for the whole group, to go on the group's calendar, or back to the unit's
+        internal async Task ToggleGroup(ProgramRow row)
+        {
+            if (row.TerrainEventId != "" || row.Joint.Values.Any(id => id != "") || (!CanEditGroup && !row.ForGroup))
+            {
+                return;
+            }
+            row.ForGroup = !row.ForGroup;
+            row.Joint = new Dictionary<string, string>();
+            await Save();
+        }
+
+        // Makes an activity joint with another unit, whose calendar it goes on as well at the next push, or no longer joint, which takes it off that
+        // calendar if it is there
+        internal async Task ToggleJoint(ProgramRow row, string unitId)
+        {
+            if (row.ForGroup || Busy)
+            {
+                return;
+            }
+            if (!row.Joint.TryGetValue(unitId, out var eventId))
+            {
+                row.Joint[unitId] = "";
+                row.NotJoint.Remove(unitId);
+                await Save();
+                return;
+            }
+            var program = draft;
+            var programUnitId = UnitId;
+            if (eventId != "")
+            {
+                var name = UnitNameOf(unitId);
+                if (!await JS.InvokeAsync<bool>("confirm", $"\"{row.Activity}\" is on {name}'s calendar in Terrain. Delete it from there? It is removed there for everyone, and stays on {UnitName}'s calendar. This can't be undone from here."))
+                {
+                    return;
+                }
+                ErrorMessage = "";
+                var (result, councilNote) = await _programBuilderService.DeleteEvent(eventId, unitId);
+                if (!result.Success)
+                {
+                    if (UnitId == programUnitId)
+                    {
+                        ErrorMessage = $"\"{row.Activity}\" was not deleted from {name}'s calendar: {result.Message}. {councilNote}".TrimEnd();
+                    }
+                    return;
+                }
+                if (UnitId == programUnitId)
+                {
+                    Message = $"\"{row.Activity}\" was deleted from {name}'s calendar in Terrain. {councilNote}".TrimEnd();
+                }
+            }
+            row.Joint.Remove(unitId);
+            row.NotJoint.Add(unitId);
+            await SaveProgram(programUnitId, program);
+        }
+
+        // Saves a program that something in Terrain was changed for, which may not be the one on the page any more
+        private async Task SaveProgram(string unitId, ProgramDraft program)
+        {
+            if (ReferenceEquals(program, draft))
+            {
+                await Save();
+                return;
+            }
+            if (UnitId != unitId)
+            {
+                await _localStorageService.SetItemAsync(StorageKey(unitId), program);
+            }
         }
 
         private static bool TryNight(string key, out DateTime night) =>
@@ -849,6 +1010,11 @@ namespace Topo.Controller
 
         internal async Task RemoveExtra(ProgramRow row)
         {
+            if (row.Joint.Values.Any(id => id != ""))
+            {
+                Message = $"\"{row.Activity}\" is on another unit's calendar as well. Delete it from Terrain first.";
+                return;
+            }
             draft.Extras.Remove(row);
             await Save();
         }
@@ -938,7 +1104,8 @@ namespace Topo.Controller
             await JS.InvokeVoidAsync("BlazorDownloadFile", $"Program_{FileStem}" + (isPdf ? ".pdf" : ".xlsx"), isPdf ? "application/pdf" : "application/vnd.ms-excel", report);
         }
 
-        private TerrainContext Context() => new TerrainContext { UnitId = UnitId, UnitName = UnitName, Leaders = Leaders, UserName = _storageService.MemberName ?? "" };
+        private TerrainContext Context() => new TerrainContext { UnitId = UnitId, UnitName = UnitName, Leaders = Leaders, UserName = _storageService.MemberName ?? "",
+            UserId = Profiles.FirstOrDefault(p => p.unit?.id == UnitId)?.member?.id ?? "", GroupId = UnitGroupId, CanEditGroup = CanEditGroup };
 
         // ---- adding the program to the unit's calendar in Terrain: first read Terrain again and show what would be added (nothing is sent yet), then
         // send it only when the leader confirms. A youth member's login can't add activities, so they aren't offered it.
@@ -969,17 +1136,22 @@ namespace Topo.Controller
             {
                 PushBusy = false;
             }
+            // what was found of the joint activities on the other units' calendars is kept
+            await Save();
         }
 
-        // Cancels an activity that is in Terrain, after asking: it goes from the unit's calendar for everyone. The program keeps the night or activity, now
-        // with nothing in Terrain behind it.
+        // Cancels an activity that is in Terrain, after asking: it goes from the unit's calendar for everyone (or the group's), and from the calendars of
+        // the units it is joint with. The program keeps the night or activity, now with nothing in Terrain behind it.
         internal async Task DeleteFromTerrainClick(ProgramRow row)
         {
-            if (row.TerrainEventId == "" || !_storageService.IsLeader)
+            if (row.TerrainEventId == "" || !_storageService.IsLeader || IsLocked(row))
             {
                 return;
             }
-            if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{row.Activity}\" ({row.Date:ddd d MMM}) from the unit's calendar in Terrain? It is removed there for everyone, and this can't be undone from here."))
+            var copies = row.Joint.Where(j => j.Value != "").ToList();
+            var where = row.ForGroup ? "the group's calendar" : string.Join(" and ", copies.Select(c => $"{UnitNameOf(c.Key)}'s").Prepend("the unit's")) + (copies.Count > 0 ? " calendars" : " calendar");
+            var who = row.ForGroup ? "every unit in the group" : "everyone";
+            if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{row.Activity}\" ({row.Date:ddd d MMM}) from {where} in Terrain? It is removed there for {who}, and this can't be undone from here."))
             {
                 return;
             }
@@ -988,26 +1160,48 @@ namespace Topo.Controller
             var loadId = _loadId;
             var unitId = UnitId;
             var program = draft;
-            var result = await _programBuilderService.DeleteEvent(row.TerrainEventId);
+            var (result, councilNote) = await _programBuilderService.DeleteEvent(row.TerrainEventId, row.ForGroup ? "" : unitId);
+            var councilNotes = new List<string> { councilNote };
+            var failed = new List<string>();
+            if (result.Success)
+            {
+                row.TerrainEventId = "";
+                row.RowAsRead = row.EventAsRead = "";
+                foreach (var copy in copies)
+                {
+                    var (copyResult, copyNote) = await _programBuilderService.DeleteEvent(copy.Value, copy.Key);
+                    councilNotes.Add(copyNote);
+                    if (copyResult.Success)
+                    {
+                        row.Joint[copy.Key] = "";
+                    }
+                    else
+                    {
+                        failed.Add($"It was not deleted from {UnitNameOf(copy.Key)}'s calendar: {copyResult.Message}.");
+                    }
+                }
+            }
             // another unit was picked meanwhile, so the page is no longer this one's, but its saved program still has to let go of the activity
             if (loadId != _loadId)
             {
-                if (result.Success && UnitId != unitId)
+                if (result.Success)
                 {
-                    row.TerrainEventId = "";
-                    await _localStorageService.SetItemAsync(StorageKey(unitId), program);
+                    await SaveProgram(unitId, program);
                 }
                 return;
             }
             if (!result.Success)
             {
-                ErrorMessage = $"\"{row.Activity}\" was not deleted from Terrain: {result.Message}.";
+                ErrorMessage = $"\"{row.Activity}\" was not deleted from Terrain: {result.Message}. {councilNote}".TrimEnd();
                 return;
             }
-            row.TerrainEventId = "";
-            Message = $"\"{row.Activity}\" was deleted from the unit's calendar in Terrain.";
+            Message = $"\"{row.Activity}\" was deleted from {(row.ForGroup ? "the group's" : "the unit's")} calendar in Terrain. {string.Join(" ", councilNotes.Where(n => n != ""))}".TrimEnd();
+            ErrorMessage = string.Join(" ", failed);
             await Save();
-            _ = ReadTerrain(fill: false);
+            if (failed.Count == 0)
+            {
+                _ = ReadTerrain(fill: false);
+            }
         }
 
         internal void CancelPushClick()
