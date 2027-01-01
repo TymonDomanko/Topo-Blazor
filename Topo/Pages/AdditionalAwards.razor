@@ -57,6 +57,10 @@
     {
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
+
+    <ReportButtons Name="Additional Awards" OnPdf="AwardsReportPdfClick" OnXlsx="AwardsReportXlsxClick"
+                   Disabled="@(Loading || _page.Updating || model.Members.Count == 0 || Tables == null || Tables.All(t => t.Rows.Count == 0))" />
+
     @if (!Loading && !_page.Failed && !string.IsNullOrEmpty(model.UnitId) && model.Members.Count == 0)
     {
         <div class="mt-3 mb-3 text-muted">No youth members in this unit.</div>
@@ -64,9 +68,6 @@
 
     @if (model.Members != null && model.Members.Any() && Tables != null)
     {
-        <ReportButtons Name="Additional Awards" OnPdf="AwardsReportPdfClick" OnXlsx="AwardsReportXlsxClick"
-                       Disabled="@(_page.Updating || Tables.All(t => t.Rows.Count == 0))" />
-
         @if (Ticked.Count > 0)
         {
             <div class="mb-2">

@@ -1,3 +1,4 @@
+using Topo.Model.Common;
 using Topo.Model.Members;
 using Topo.Model.Cache;
 using Topo.Model.PatrolPlanner;
@@ -24,11 +25,24 @@ namespace Topo.Services
             _storageService = storageService;
         }
 
+        // Null when Terrain could not be read
+        private async Task<GetMembersResultModel?> ReadMembersAsync(string unitId)
+        {
+            try
+            {
+                return await _terrainAPIService.GetMembersAsync(unitId);
+            }
+            catch (TerrainReadException)
+            {
+                return null;
+            }
+        }
+
         public async Task<PatrolPushPlan> PrepareAsync(string unitId, IEnumerable<PatrolPlannerMember> board, IEnumerable<string> patrolsRemovedFromBoard)
         {
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
-            var members = await _terrainAPIService.GetMembersAsync(unitId);
+            var members = await ReadMembersAsync(unitId);
             var patrols = await _terrainAPIService.GetUnitPatrolsAsync(unitId);
             if (members == null || members.results == null || patrols == null)
             {
@@ -131,7 +145,7 @@ namespace Topo.Services
             for (var attempt = 1; attempt <= 2; attempt++)
             {
                 progress?.Invoke(attempt == 1 ? "Checking that Terrain has the changes" : "Checking again");
-                var members = await _terrainAPIService.GetMembersAsync(plan.UnitId);
+                var members = await ReadMembersAsync(plan.UnitId);
                 var patrols = await _terrainAPIService.GetUnitPatrolsAsync(plan.UnitId);
                 if (members?.results == null || patrols == null)
                 {

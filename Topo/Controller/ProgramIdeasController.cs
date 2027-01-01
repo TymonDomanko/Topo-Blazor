@@ -214,7 +214,7 @@ namespace Topo.Controller
         internal async Task ProgramIdeasReportXlsxClick()
         {
             byte[] report = await ProgramIdeasReport(OutputType.Excel);
-            var fileName = $"Program_Ideas_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
+            var fileName = $"Program_Ideas_{ReportedUnit.Name.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
@@ -223,17 +223,20 @@ namespace Topo.Controller
         internal async Task ProgramIdeasReportPdfClick()
         {
             byte[] report = await ProgramIdeasReport(OutputType.PDF);
-            var fileName = $"Program_Ideas_{_storageService.UnitName.Replace(' ', '_')}.pdf";
+            var fileName = $"Program_Ideas_{ReportedUnit.Name.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/pdf", report);
         }
 
+        // What the report goes under: the page picks calendars, so it can be made with no unit chosen anywhere
+        private (string Name, string Section) ReportedUnit => ReportUnit.For(_storageService.UnitId, _storageService.Units, _storageService.UnitSections,
+            model.Calendars, model.SelectedCalendars, _storageService.GroupName ?? "Group Name");
+
         private async Task<byte[]> ProgramIdeasReport(OutputType outputType)
         {
             var groupName = _storageService.GroupName ?? "Group Name";
-            var unitName = _storageService.UnitName ?? "Unit Name";
-            var section = _storageService.Section;
+            var (unitName, section) = ReportedUnit;
 
             var serialisedIdeas = JsonConvert.SerializeObject(model.Ideas);
             return await _reportService.GetProgramIdeasReport(groupName, section, unitName, outputType, serialisedIdeas);

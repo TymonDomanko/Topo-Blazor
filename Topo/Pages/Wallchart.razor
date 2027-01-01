@@ -52,14 +52,15 @@
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
 
+    <ReportButtons Name="Wallchart" OnPdf="WallchartReportPdfClick" OnXlsx="WallchartReportXlsxClick"
+                   Disabled="@(Loading || _page.Updating || Sheets == null || Sheets.Count == 0)" />
+
     @if (Sheets != null && Sheets.Count == 0)
     {
         <div class="mt-3 mb-3 text-muted">No youth members in this unit.</div>
     }
     else if (Sheets != null)
     {
-        <ReportButtons Name="Wallchart" OnPdf="WallchartReportPdfClick" OnXlsx="WallchartReportXlsxClick" Disabled="@(_page.Updating || Sheets.Count == 0)" />
-
         <WallchartPreview Sheets="Sheets" HideLogbookTotals="HideLogbookTotals" />
     }
 

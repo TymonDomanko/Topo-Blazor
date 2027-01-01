@@ -229,7 +229,20 @@ namespace Topo.Controller
             }
 
             using var ownScope = CacheScope.Current == null ? CacheScope.Begin(CacheMode.Fresh) : null;
-            var people = await _programBuilderService.GetPeople(unitId);
+            (List<string> Patrols, List<TerrainLeader> Leaders) people;
+            try
+            {
+                people = await _programBuilderService.GetPeople(unitId);
+            }
+            catch (TerrainReadException ex)
+            {
+                // not opened: a program started without the unit's patrols would be saved without them
+                if (loadId == _loadId)
+                {
+                    ErrorMessage = $"{ex.Message} Choose the unit again to try again.";
+                }
+                return;
+            }
             ProgramDraft? saved = null;
             try
             {

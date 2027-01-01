@@ -60,6 +60,8 @@ namespace Topo.Controller
             _attendance.Dispose();
         }
 
+        // Why the members could not be read, when they could not
+        public string ErrorMessage = "";
         // When the members on show were read
         public DateTime? MembersReadUtc;
 
@@ -72,7 +74,10 @@ namespace Topo.Controller
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             _attendance.Changed = () => InvokeAsync(StateHasChanged);
             model.Units = _storageService.Units;
@@ -103,6 +108,7 @@ namespace Topo.Controller
                 model.PatrolNames = new List<string>();
                 _originalPatrolNames = new List<string>();
                 model.AttendanceNote = "";
+                ErrorMessage = "";
                 MembersReadUtc = null;
                 _auto.Stop();
                 _attendance.Cancel();
@@ -118,11 +124,24 @@ namespace Topo.Controller
                 return;
             }
             _patrolColorOverrides = colours;
+            ErrorMessage = "";
 
             List<MemberListModel> allMembers;
             using (var ownScope = CacheScope.Current == null ? CacheScope.Begin(CacheMode.Fresh) : null)
             {
-                allMembers = await _membersService.GetMembersAsync(unitId);
+                try
+                {
+                    allMembers = await _membersService.GetMembersAsync(unitId);
+                }
+                catch (TerrainReadException ex)
+                {
+                    // a board already on show stays as it is
+                    if (loadId == _loadId)
+                    {
+                        ErrorMessage = ex.Message;
+                    }
+                    return;
+                }
                 if (loadId != _loadId)
                 {
                     return;

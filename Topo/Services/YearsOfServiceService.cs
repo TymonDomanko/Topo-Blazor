@@ -481,7 +481,7 @@ namespace Topo.Services
             var intros = introRead.Result.results.ToLookup(r => r.member_id);
 
             var members = new List<ServiceMember>();
-            foreach (var member in (await _membersService.GetMembersAsync(unitId)).Where(m => m.isAdultLeader == 0))
+            foreach (var member in (await _membersService.GetMembersIfAllowedAsync(unitId)).Where(m => m.isAdultLeader == 0))
             {
                 var firstEvent = YearsOfServiceCalculator.FirstEvent(milestones[member.id].Where(r => r.section == section));
                 var intro = AchievementSelection.LatestAwardedIntro(intros[member.id], section);

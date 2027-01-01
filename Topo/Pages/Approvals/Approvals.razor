@@ -71,10 +71,8 @@
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
 
-    @if (!string.IsNullOrEmpty(model.UnitId) && !Loading)
-    {
-        <ReportButtons Name="Approvals Report" OnPdf="ApprovalsReportPdfClick" OnXlsx="ApprovalsReportXlsxClick" Disabled="@(_page.Updating || !model.Approvals.Any())" />
-    }
+    <ReportButtons Name="Approvals Report" OnPdf="ApprovalsReportPdfClick" OnXlsx="ApprovalsReportXlsxClick"
+                   Disabled="@(Loading || _page.Updating || string.IsNullOrEmpty(model.UnitId) || !model.Approvals.Any())" />
 
     <SfGrid @ref="GridInstance" DataSource="@model.Approvals" AllowGrouping="true" AllowFiltering="true">
         <GridGroupSettings Columns="@(new string[] {"achievement_name"})"></GridGroupSettings>
@@ -93,7 +91,7 @@
         </GridColumns>
         <GridTemplates>
             <EmptyRecordTemplate Context="empty">
-                <span class="text-muted">No approvals to show.</span>
+                <span class="text-muted">@(string.IsNullOrEmpty(ErrorMessage) ? "No approvals to show." : "")</span>
             </EmptyRecordTemplate>
         </GridTemplates>
     </SfGrid>

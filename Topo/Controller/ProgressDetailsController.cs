@@ -44,11 +44,16 @@ namespace Topo.Controller
         // Loading and reading again through the data cache
         public PageLoad _page = new PageLoad();
         public string ErrorMessage = "";
+        // The Scout's progress has been read, so there is something to report on
+        public bool Loaded;
 
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             if (_storageService.IsAuthenticated && !_storageService.IsLeader)
             {
@@ -78,6 +83,7 @@ namespace Topo.Controller
 
         private void Show(ProgressDetailsPageViewModel read)
         {
+            Loaded = true;
             model = read;
             model.GroupName = _storageService.GroupNameDisplay;
             model.DisableOAS = model.OASSummaries.Where(o => o.Awarded == DateTime.MinValue).Count() == 0 ? "disable" : null;

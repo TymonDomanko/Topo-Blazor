@@ -40,7 +40,10 @@ namespace Topo.Controller
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             _page.Changed = () => InvokeAsync(StateHasChanged);
             model.Units = _storageService.Units;

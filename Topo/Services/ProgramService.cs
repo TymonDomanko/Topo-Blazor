@@ -369,7 +369,7 @@ namespace Topo.Services
             foreach (var unitId in unitIds)
             {
                 // copies, so the section is not written onto the unit's cached member list
-                var unitMembers = (await _memberService.GetMembersAsync(unitId)).Select(m => m.Clone()).ToList();
+                var unitMembers = (await _memberService.GetMembersIfAllowedAsync(unitId)).Select(m => m.Clone()).ToList();
                 foreach (var unitMember in unitMembers)
                 {
                     unitMember.section = unitSections.GetValueOrDefault(unitId, "");

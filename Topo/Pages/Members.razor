@@ -66,19 +66,23 @@
                 </div>
             }
         </div>
+    }
 
-        <ReportButtons Name="@ReportName" OnPdf="ReportPdfClick" OnXlsx="ReportXlsxClick" Disabled="@(_page.Updating || ReportEmpty)">
-            @if (model.View == MemberReportView.PatrolList)
-            {
-                <div class="form-check-inline ms-3">
-                    <InputCheckbox id="includeLeaders" class="form-check-input" @bind-Value="model.IncludeLeaders" />
-                    <label for="includeLeaders" class="form-check-label">
-                        Include Leaders
-                    </label>
-                </div>
-            }
-        </ReportButtons>
+    <ReportButtons Name="@ReportName" OnPdf="ReportPdfClick" OnXlsx="ReportXlsxClick"
+                   Disabled="@(_page.Loading || _page.Updating || ReportEmpty)">
+        @if (model.View == MemberReportView.PatrolList && model.Members != null && model.Members.Any())
+        {
+            <div class="form-check-inline ms-3">
+                <InputCheckbox id="includeLeaders" class="form-check-input" @bind-Value="model.IncludeLeaders" />
+                <label for="includeLeaders" class="form-check-label">
+                    Include Leaders
+                </label>
+            </div>
+        }
+    </ReportButtons>
 
+    @if (model.Members != null && model.Members.Any())
+    {
         @if (model.View == MemberReportView.MemberList)
         {
             <MemberListPreview Rows="MemberList" />

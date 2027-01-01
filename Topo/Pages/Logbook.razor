@@ -37,10 +37,11 @@
         <DataAgeLine What="Logbooks" ReadUtc="ReadUtc" Updating="Updating" Disabled="Loading" Progress="@Progress" OnRefresh="RefreshClick" />
     }
 
+    <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick"
+                   Disabled="@(Loading || Updating || Logbooks.Count == 0)" />
+
     @if (model.Members != null && model.Members.Any())
     {
-        <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick" Disabled="@(Loading || Updating || Logbooks.Count == 0)" />
-
         @if (Ticked.Count > 0)
         {
             <div class="mb-2">
@@ -55,7 +56,7 @@
 
         <LogbookPreview Logbooks="Logbooks" Ticked="Ticked" Toggled="Toggle" />
     }
-    else if (!string.IsNullOrEmpty(model.UnitId))
+    else if (!string.IsNullOrEmpty(model.UnitId) && string.IsNullOrEmpty(ErrorMessage))
     {
         <div class="mt-3 mb-3 text-muted">@(model.IncludeLeaders ? "No members in this unit." : "No youth members in this unit.")</div>
     }

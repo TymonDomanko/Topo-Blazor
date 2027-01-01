@@ -167,7 +167,7 @@ namespace Topo.Services
                 foreach (var nextUnit in groupUnits.Where(u => nextSection != "" && string.Equals(u.section, nextSection, StringComparison.OrdinalIgnoreCase)))
                 {
                     progress?.Invoke($"{unitName}: {nextUnit.name}");
-                    var nextMembers = (await _membersService.GetMembersAsync(nextUnit.id)).Where(m => !UnitReportBuilder.IsLeader(m)).ToList();
+                    var nextMembers = (await _membersService.GetMembersIfAllowedAsync(nextUnit.id)).Where(m => !UnitReportBuilder.IsLeader(m)).ToList();
                     var nextIntros = nextMembers.Count > 0 ? await IntrosOf(nextUnit.id, introsByUnit) : null;
                     foreach (var next in nextMembers)
                     {

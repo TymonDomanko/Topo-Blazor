@@ -83,10 +83,11 @@
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
 
+    <ReportButtons Name="Attendance" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+                   Disabled="@(Busy || _page.Updating || Report == null || Report.Tables.Count == 0)" />
+
     @if (Report != null)
     {
-        <ReportButtons Name="Attendance" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" Disabled="@(Busy || _page.Updating || Report.Tables.Count == 0)" />
-
         <AttendancePreview Report="Report" />
     }
 </EditForm>

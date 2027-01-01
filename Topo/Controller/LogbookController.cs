@@ -2,6 +2,7 @@
 using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using System.Runtime.InteropServices;
+using Topo.Model.Common;
 using Topo.Model.Logbook;
 using Topo.Model.Members;
 using Topo.Model.ReportGeneration;
@@ -52,7 +53,10 @@ namespace Topo.Controller
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units;
@@ -240,7 +244,17 @@ namespace Topo.Controller
         private async Task PopulateMembers()
         {
             using var ownScope = CacheScope.Current == null ? CacheScope.Begin(CacheMode.Fresh) : null;
-            var allMembers = await _membersService.GetMembersOrOnlyMeAsync(model.UnitId);
+            List<MemberListModel> allMembers;
+            try
+            {
+                allMembers = await _membersService.GetMembersOrOnlyMeAsync(model.UnitId);
+            }
+            catch (TerrainReadException ex)
+            {
+                model.Members = new List<MemberListModel>();
+                ErrorMessage = ex.Message;
+                return;
+            }
             if (model.IncludeLeaders)
                 model.Members = allMembers.OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
             else

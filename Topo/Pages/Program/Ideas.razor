@@ -72,12 +72,13 @@
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
 
+    <ReportButtons Name="Program Ideas" OnPdf="ProgramIdeasReportPdfClick" OnXlsx="ProgramIdeasReportXlsxClick"
+                   Disabled="@(Loading || _page.Updating || model.FetchFailed || model.Ideas == null || !model.Ideas.Any())" />
+
     @if (model.Ideas != null)
     {
         @if (!model.FetchFailed)
         {
-            <ReportButtons Name="Program Ideas" OnPdf="ProgramIdeasReportPdfClick" OnXlsx="ProgramIdeasReportXlsxClick" Disabled="@(_page.Updating || !model.Ideas.Any())" />
-
             @if (!model.Ideas.Any())
             {
                 <div class="row">

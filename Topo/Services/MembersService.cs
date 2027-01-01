@@ -1,5 +1,6 @@
 ﻿using Blazored.LocalStorage;
 using System.Globalization;
+using Topo.Model.Common;
 using Topo.Model.Login;
 using Topo.Model.Members;
 
@@ -7,7 +8,10 @@ namespace Topo.Services
 {
     public interface IMembersService
     {
+        // Throws a TerrainReadException when Terrain does not give them
         public Task<List<MemberListModel>> GetMembersAsync(string unitId);
+        // For going through several units: one the person is not allowed to read is taken as having no one. Still throws when Terrain fails.
+        public Task<List<MemberListModel>> GetMembersIfAllowedAsync(string unitId);
         // The unit's members for a leader; only the signed-in youth themselves for a Unit Council or plain youth
         public Task<List<MemberListModel>> GetMembersOrOnlyMeAsync(string unitId);
         public Task<List<MemberListModel>> GetMembersForPatrol(string patrolId, string patrolName);
@@ -72,7 +76,15 @@ namespace Topo.Services
             {
                 return OwnRecordFromProfile();
             }
-            var members = await GetMembersAsync(unitId);
+            List<MemberListModel> members;
+            try
+            {
+                members = await GetMembersAsync(unitId);
+            }
+            catch (TerrainReadException)
+            {
+                return OwnRecordFromProfile();
+            }
 
             // a Unit Council youth reads the whole unit, so keep their own full entry when it is there
             var ownId = _storageService.GetProfilesResult?.profiles?.FirstOrDefault()?.member?.id;
@@ -92,14 +104,14 @@ namespace Topo.Services
             {
                 var usernameSplit = _storageService.GetProfilesResult.username.Split("-");
                 var profile = _storageService.GetProfilesResult.profiles[0];
-                var nameSplit = profile.member.name.Split(" ");
+                var (firstName, lastName) = ProfileName.Split(profile.member.name);
                 memberList.Add(
                         new MemberListModel
                         {
                             id = profile.member.id,
                             member_number = usernameSplit.Length > 1 ? usernameSplit[1] : "",
-                            first_name = nameSplit.Length > 0 ? nameSplit[0] : "",
-                            last_name = nameSplit.Length > 1 ? nameSplit[1] + (nameSplit.Length > 2 ? $"{nameSplit[2]} " : "") : "",
+                            first_name = firstName,
+                            last_name = lastName,
                             isAdultLeader = 0
                         });
             }
@@ -120,14 +132,15 @@ namespace Topo.Services
                 return cachedMembersList;
             }
 
-            var getMembersResultModel = await _terrainAPIService.GetMembersAsync(unitId ?? "");
             var memberList = new List<MemberListModel>();
             if (_storageService.IsPlainYouth)
             {
+                // Terrain does not give a youth their unit's members, so it is not asked
                 memberList = OwnRecordFromProfile();
             }
             else
             {
+                var getMembersResultModel = await _terrainAPIService.GetMembersAsync(unitId ?? "");
                 if (getMembersResultModel != null && getMembersResultModel.results != null)
                 {
                     var genders = await GetMemberGendersAsync(unitId);
@@ -161,6 +174,18 @@ namespace Topo.Services
                 scope.Worked[$"members:{unitId}"] = memberList;
             }
             return memberList;
+        }
+
+        public async Task<List<MemberListModel>> GetMembersIfAllowedAsync(string unitId)
+        {
+            try
+            {
+                return await GetMembersAsync(unitId);
+            }
+            catch (TerrainReadException ex) when (ex.Refused)
+            {
+                return new List<MemberListModel>();
+            }
         }
 
         public async Task<List<MemberListModel>> GetMembersForPatrol(string patrolId, string patrolName)

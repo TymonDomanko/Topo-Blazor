@@ -28,7 +28,7 @@
     </div>
 </div>
 
-<PageStatus Loading="Loading" Progress="@Progress" />
+<PageStatus Loading="Loading" Progress="@Progress" Error="@ErrorMessage" />
 @if (MembersReadUtc != null && model.Members.Any())
 {
     <DataAgeLine What="Members" ReadUtc="MembersReadUtc" />
@@ -45,27 +45,30 @@
     {
         <p class="text-muted small">@model.AttendanceNote</p>
     }
+}
 
-    <div class="export-panels mb-3">
-        <div class="export-panel">
-            <div class="export-panel-label">Export the updated plan</div>
-            <div class="export-panel-buttons">
-                <button type="button" class="btn btn-primary" @onclick="PatrolListPdfClick">Updated Patrol List (PDF)</button>
-                <button type="button" class="btn btn-success" @onclick="PatrolListXlsxClick">Updated Patrol List (XLSX)</button>
-            </div>
+<div class="export-panels mb-3">
+    <div class="export-panel">
+        <div class="export-panel-label">Export the updated plan</div>
+        <div class="export-panel-buttons">
+            <button type="button" class="btn btn-primary" @onclick="PatrolListPdfClick" disabled="@(Loading || !model.Members.Any())">Updated Patrol List (PDF)</button>
+            <button type="button" class="btn btn-success" @onclick="PatrolListXlsxClick" disabled="@(Loading || !model.Members.Any())">Updated Patrol List (XLSX)</button>
         </div>
-
-        @if (_storageService.IsLeader)
-        {
-            <div class="export-panel">
-                <div class="export-panel-label">Send the plan to Terrain</div>
-                <div class="export-panel-buttons">
-                    <button type="button" class="btn btn-danger" @onclick="PushToTerrainClick" disabled="@(!CanPush)">Push to Terrain</button>
-                </div>
-            </div>
-        }
     </div>
 
+    @if (_storageService.IsLeader && model.Members.Any())
+    {
+        <div class="export-panel">
+            <div class="export-panel-label">Send the plan to Terrain</div>
+            <div class="export-panel-buttons">
+                <button type="button" class="btn btn-danger" @onclick="PushToTerrainClick" disabled="@(!CanPush)">Push to Terrain</button>
+            </div>
+        </div>
+    }
+</div>
+
+@if (model.Members.Any())
+{
     <div class="mb-3 d-flex align-items-center gap-2">
         <input type="text" class="form-control form-control-sm add-patrol-input" placeholder="New patrol name"
                value="@model.NewPatrolName" @oninput="(e) => model.NewPatrolName = e.Value?.ToString() ?? string.Empty"

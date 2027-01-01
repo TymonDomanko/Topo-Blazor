@@ -75,12 +75,10 @@
     }
 </EditForm>
 
+<ReportButtons Name="Unit History" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+               Disabled="@(Busy || model.Report == null || model.Report.Members.Total == 0)" />
+
 @if (model.Report != null)
 {
-    var report = model.Report;
-
-    <ReportButtons Name="Unit History" Disabled="@(Busy || report.Members.Total == 0)"
-                   OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" />
-
-    <UnitReportView Report="report" KmPerPersonChanged="SaveKmPerPerson" />
+    <UnitReportView Report="model.Report" KmPerPersonChanged="SaveKmPerPerson" />
 }

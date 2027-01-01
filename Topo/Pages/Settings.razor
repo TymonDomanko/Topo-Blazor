@@ -175,6 +175,7 @@
             else if (!string.IsNullOrEmpty(_yosStatus.Problem))
             {
                 <div class="form-text text-danger" id="yos-problem">The records could not be read: @_yosStatus.Problem</div>
+                <button class="btn btn-outline-secondary btn-sm mt-2" id="yos-checknow" @onclick="YosCheckNow" disabled="@_yosBusy">Try again</button>
             }
             else if (_yosStatus.ScannedAtUtc == null && _yosStatus.StoreFound && _yosStatus.StartedFrom.HasValue)
             {

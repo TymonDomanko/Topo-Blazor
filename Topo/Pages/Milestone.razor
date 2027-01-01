@@ -53,15 +53,15 @@
         <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
     }
 
+    <ReportButtons Name="Milestone" OnPdf="MilestoneReportPdfClick" OnXlsx="MilestoneReportXlsxClick"
+                   Disabled="@(Loading || _page.Updating || Groups == null || Groups.All(g => g.Sections.All(s => s.Rows.Count == 0)))" />
+
     @if (Groups != null && Groups.Count == 0)
     {
         <div class="mt-3 mb-3 text-muted">No youth members in this unit.</div>
     }
     else if (Groups != null)
     {
-        <ReportButtons Name="Milestone" OnPdf="MilestoneReportPdfClick" OnXlsx="MilestoneReportXlsxClick"
-                       Disabled="@(_page.Updating || Groups.All(g => g.Sections.All(s => s.Rows.Count == 0)))" />
-
         <MilestonePreview Groups="Groups" UnitName="@model.UnitName" />
     }
 

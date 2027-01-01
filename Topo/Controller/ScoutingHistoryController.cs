@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Newtonsoft.Json;
+using Topo.Model.Common;
 using Topo.Model.History;
 using Topo.Model.Members;
 using Topo.Model.ReportGeneration;
@@ -93,7 +94,19 @@ namespace Topo.Controller
             {
                 return;
             }
-            var members = await _membersService.GetMembersOrOnlyMeAsync(unitId);
+            List<MemberListModel> members;
+            try
+            {
+                members = await _membersService.GetMembersOrOnlyMeAsync(unitId);
+            }
+            catch (TerrainReadException ex)
+            {
+                if (unitId == model.UnitId)
+                {
+                    model.ErrorMessage = ex.Message;
+                }
+                return;
+            }
             // another unit was picked while this one was read; that unit's own read decides who is listed
             if (unitId != model.UnitId)
             {

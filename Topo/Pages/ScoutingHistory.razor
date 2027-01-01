@@ -46,14 +46,15 @@
     <DataAgeLine ReadUtc="_page.ReadUtc" Updating="_page.Updating" Disabled="_page.Loading" Progress="@_page.Progress" OnRefresh="RefreshClick" />
 }
 
+<ReportButtons Name="Scouting History" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+               Disabled="@(Loading || _page.Updating || model.History == null || model.History.Sections.Count == 0)" />
+
 @if (model.History != null)
 {
     var history = model.History;
 
     <div class="mb-3">
         <h3>@history.MemberName</h3>
-        <ReportButtons Name="Scouting History" Disabled="@(_page.Updating || history.Sections.Count == 0)"
-                       OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" />
     </div>
 
     <ScoutingHistoryView History="history" />

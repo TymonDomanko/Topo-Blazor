@@ -131,7 +131,10 @@ namespace Topo.Controller
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             _page.Changed = () => InvokeAsync(StateHasChanged);
             model.GroupName = _storageService.GroupNameDisplay;
@@ -227,14 +230,34 @@ namespace Topo.Controller
             }
         }
 
+        // The attendance is of the unit's members, so there is nothing to make it from until one is chosen
+        private bool AttendanceUnitChosen()
+        {
+            ErrorMessage = string.IsNullOrEmpty(_storageService.UnitId) ? "Select a unit to get its attendance." : "";
+            return ErrorMessage == "";
+        }
+
         internal async Task EventAttendanceClick(string eventId)
         {
+            if (!AttendanceUnitChosen())
+            {
+                return;
+            }
             using var scope = CacheScope.Begin(CacheMode.Fresh);
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
 
-            var eventListModel = await _programService.GetAttendanceForEvent(eventId);
+            EventListModel eventListModel;
+            try
+            {
+                eventListModel = await _programService.GetAttendanceForEvent(eventId);
+            }
+            catch (TerrainReadException ex)
+            {
+                ErrorMessage = ex.Message;
+                return;
+            }
             var serialisedEventListModel = JsonConvert.SerializeObject(eventListModel);
             var report = await _reportService.GetEventAttendanceReport(groupName, section, unitName, OutputType.Excel, serialisedEventListModel);
 
@@ -246,7 +269,11 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportPdfClick()
         {
-            byte[] report = await AttendanceReport(OutputType.PDF);
+            var report = await AttendanceReport(OutputType.PDF);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
@@ -255,21 +282,39 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportXlsxClick()
         {
-            byte[] report = await AttendanceReport(OutputType.Excel);
+            var report = await AttendanceReport(OutputType.Excel);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
         }
 
-        private async Task<byte[]> AttendanceReport(OutputType outputType = OutputType.PDF)
+        // Null, with the reason on the page, when it can't be made
+        private async Task<byte[]?> AttendanceReport(OutputType outputType = OutputType.PDF)
         {
+            if (!AttendanceUnitChosen())
+            {
+                return null;
+            }
             using var scope = CacheScope.Begin(CacheMode.Fresh);
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
 
-            var attendanceReportData = await _programService.GenerateAttendanceReportData(model.CalendarSearchFromDate, model.CalendarSearchToDate, model.SelectedCalendars);
+            AttendanceReportModel attendanceReportData;
+            try
+            {
+                attendanceReportData = await _programService.GenerateAttendanceReportData(model.CalendarSearchFromDate, model.CalendarSearchToDate, model.SelectedCalendars);
+            }
+            catch (TerrainReadException ex)
+            {
+                ErrorMessage = ex.Message;
+                return null;
+            }
             var serialisedAttendanceReportData = JsonConvert.SerializeObject(attendanceReportData);
             var report = await _reportService.GetAttendanceReport(groupName, section, unitName, outputType, serialisedAttendanceReportData, model.CalendarSearchFromDate, model.CalendarSearchToDate);
 
@@ -279,7 +324,7 @@ namespace Topo.Controller
         internal async Task TermProgramReportXlsxClick()
         {
             byte[] report = await TermProgramReport(OutputType.Excel);
-            var fileName = $"Term_Program_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
+            var fileName = $"Term_Program_{ReportedUnit.Name.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
@@ -288,17 +333,20 @@ namespace Topo.Controller
         internal async Task TermProgramReportPdfClick()
         {
             byte[] report = await TermProgramReport(OutputType.PDF);
-            var fileName = $"Term_Program_{_storageService.UnitName.Replace(' ', '_')}.pdf";
+            var fileName = $"Term_Program_{ReportedUnit.Name.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/pdf", report);
         }
 
+        // What the term program goes under: it is of the calendars ticked, so it can be made with no unit chosen
+        private (string Name, string Section) ReportedUnit => ReportUnit.For(_storageService.UnitId, _storageService.Units, _storageService.UnitSections,
+            model.Calendars, model.SelectedCalendars, _storageService.GroupName ?? "Group Name");
+
         private async Task<byte[]> TermProgramReport(OutputType outputType = OutputType.PDF)
         {
             var groupName = _storageService.GroupName ?? "Group Name";
-            var unitName = _storageService.UnitName ?? "Unit Name";
-            var section = _storageService.Section;
+            var (unitName, section) = ReportedUnit;
 
             var serialisedTermProgramData = JsonConvert.SerializeObject(model.Events, _settings);
             var report = await _reportService.GetTermProgramReport(groupName, section, unitName, outputType, serialisedTermProgramData);

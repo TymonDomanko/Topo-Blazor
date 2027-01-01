@@ -112,7 +112,7 @@ namespace Topo.Services
             foreach (var unitId in unitIds)
             {
                 var unitName = _storageService.Units.TryGetValue(unitId, out var name) ? name : "";
-                foreach (var member in (await _membersService.GetMembersAsync(unitId)).Where(m => m.isAdultLeader == 0))
+                foreach (var member in (await _membersService.GetMembersIfAllowedAsync(unitId)).Where(m => m.isAdultLeader == 0))
                     if (unitOf.TryAdd(member.id, (unitId, unitName)))
                     {
                         youth.Add(member);

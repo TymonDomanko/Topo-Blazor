@@ -11,7 +11,7 @@ namespace Topo.Services
             var ids = new HashSet<string>();
             foreach (var unitId in storageService.Units.Keys)
             {
-                foreach (var member in (await membersService.GetMembersAsync(unitId)).Where(m => m.isAdultLeader == 1))
+                foreach (var member in (await membersService.GetMembersIfAllowedAsync(unitId)).Where(m => m.isAdultLeader == 1))
                 {
                     ids.Add(member.id);
                 }

@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using System.Text;
+using Topo.Model.Common;
 using Topo.Model.Logbook;
 using Topo.Model.Login;
 using Topo.Model.Members;
@@ -28,6 +29,7 @@ namespace Topo.Services
         public Task RefreshTokenAsync();
         public Task<GetUserResultModel?> GetUserAsync();
         public Task<GetProfilesResultModel> GetProfilesAsync();
+        // Throws a TerrainReadException when Terrain does not give the list, as GetUnitApprovals does
         public Task<GetMembersResultModel?> GetMembersAsync(string selectedUnitId);
         public Task<GetMemberResultModel?> GetMemberAsync(string memberId);
         public Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId);
@@ -38,7 +40,8 @@ namespace Topo.Services
         // Records additional awards (Camper, Walkabout and so on) in Terrain, the way its Record Achievements page does. Each item is a member, an award id
         // and the day awarded. Terrain adds a record each time and cannot be asked to remove one, so the caller checks for existing records first.
         public Task<TerrainCallResult> RecordAdditionalAwardsAsync(string unitId, IEnumerable<(string memberId, string awardId, DateTime awarded)> items);
-        public Task<GetEventCommentsResultModel> GetEventCommentsAsync(string eventId);
+        // Null when Terrain did not give them, which is not the same as there being none
+        public Task<GetEventCommentsResultModel?> GetEventCommentsAsync(string eventId);
         public Task<GetEventsResultModel?> GetOrganisedEventsAsync(string userId);
         public Task<TerrainCallResult> CreateGroupEventAsync(string groupId, string eventJson);
         public Task<TerrainCallResult> PostEventCommentAsync(string eventId, string memberId, string text);
@@ -235,7 +238,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{membersAddress}units/{selectedUnitId}/members";
-            var result = await CachedGet(requestUri);
+            var result = await CachedGetList(requestUri, "the members");
             var getMembersResultModel = DeserializeObject<GetMembersResultModel>(result);
 
             return getMembersResultModel;
@@ -328,12 +331,16 @@ namespace Topo.Services
         }
 
         // The comments on an event, newest first. Topo keeps its badge records as comments on one event (see Model/BadgeStore).
-        public async Task<GetEventCommentsResultModel> GetEventCommentsAsync(string eventId)
+        public async Task<GetEventCommentsResultModel?> GetEventCommentsAsync(string eventId)
         {
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}events/{eventId}/comments";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            if (!succeeded)
+            {
+                return null;
+            }
             return DeserializeObject<GetEventCommentsResultModel>(result) ?? new GetEventCommentsResultModel();
         }
 
@@ -644,7 +651,7 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{achievementsAddress}units/{unitId}/submissions?status={status}";
-            var result = await CachedGet(requestUri);
+            var result = await CachedGetList(requestUri, "the approvals");
             var getApprovalsResult = DeserializeObject<GetApprovalsResultModel>(result);
 
             return getApprovalsResult ?? new GetApprovalsResultModel();
@@ -972,6 +979,20 @@ namespace Topo.Services
         private Task<string> CachedGet(string requestUri, Func<string, bool>? keep = null) =>
             _dataCache.ReadThroughAsync(CacheKey(requestUri), () => SendRequestWithStatus(HttpMethod.Get, requestUri), keep);
 
+        // The same for a list a page cannot do without: throws when Terrain did not give it and no earlier copy is kept, so that it is not taken
+        // for an empty one
+        private async Task<string> CachedGetList(string requestUri, string what)
+        {
+            var statusCode = 0;
+            var result = await _dataCache.ReadThroughAsync(CacheKey(requestUri), async () =>
+            {
+                var answer = await SendRequestWithStatusCode(HttpMethod.Get, requestUri);
+                statusCode = answer.StatusCode;
+                return (answer.StatusCode is >= 200 and < 300 && TerrainReadException.IsList(answer.Body), answer.Body);
+            });
+            return TerrainReadException.IsList(result) ? result : throw new TerrainReadException(what, statusCode);
+        }
+
         private string CacheKey(string requestUri) => $"{_storageService.CacheKeyPrefix}|get|{requestUri}";
 
         private string SiaResultsUri(string memberId) => $"{achievementsAddress}members/{memberId}/achievements?type=special_interest_area";
@@ -1022,6 +1043,14 @@ namespace Topo.Services
         private async Task<(bool Succeeded, string Body)> SendRequestWithStatus(HttpMethod httpMethod, string requestUri, string content = "",
             string xAmzTargetHeader = "")
         {
+            var (statusCode, body) = await SendRequestWithStatusCode(httpMethod, requestUri, content, xAmzTargetHeader);
+            return (statusCode is >= 200 and < 300, body);
+        }
+
+        // The status code is 0 when there was no answer
+        private async Task<(int StatusCode, string Body)> SendRequestWithStatusCode(HttpMethod httpMethod, string requestUri, string content = "",
+            string xAmzTargetHeader = "")
+        {
             HttpRequestMessage httpRequest = new HttpRequestMessage(httpMethod, requestUri);
             if (!string.IsNullOrEmpty(content))
                 httpRequest.Content = new StringContent(content, Encoding.UTF8, "application/x-amz-json-1.1");
@@ -1040,14 +1069,14 @@ namespace Topo.Services
                 var result = responseContent.Result;
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Response: {result}");
-                return (response.IsSuccessStatusCode, result);
+                return ((int)response.StatusCode, result);
             }
             catch( Exception ex )
             {
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; StatusCode: {response.StatusCode}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Exception: {ex}");
-                return (false, "");
+                return (0, "");
             }
 
         }
