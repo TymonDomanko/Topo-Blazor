@@ -121,10 +121,11 @@
         </div>
     </div>
 
+    <ReportButtons Name="Sign In Sheet" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+                   Disabled="@(PreviewMembers == null || PreviewMembers.Count == 0)" />
+
     @if (PreviewMembers != null)
     {
-        <ReportButtons Name="Sign In Sheet" Disabled="@(PreviewMembers.Count == 0)"
-                       OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" />
         <div class="mt-3 mb-3 row">
             <label class="col-sm-2 col-form-label">Preview</label>
             <div class="col-sm-10">

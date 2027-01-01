@@ -45,6 +45,9 @@
     }
 </div>
 
+<ReportButtons Name="Proposed Activities" OnPdf="ReportPdfClick" OnXlsx="ReportXlsxClick"
+               Disabled="@(NoUnit || Loading || FetchFailed || !Shown.Any())" />
+
 @if (NoUnit)
 {
     <div class="mb-3">Choose a unit above to see the activities its youth have proposed.</div>
@@ -79,10 +82,6 @@ else
             </select>
         </div>
         <div class="col-sm-3 col-form-label text-muted">Showing @shown.Count of @Proposals.Count</div>
-    </div>
-    <div class="mb-3">
-        <button type="button" class="btn btn-primary" @onclick="ReportPdfClick">Proposed Activities (pdf)</button> &nbsp;
-        <button type="button" class="btn btn-success" @onclick="ReportXlsxClick">Proposed Activities (xlsx)</button>
     </div>
 
     <table class="table table-sm table-striped align-middle">

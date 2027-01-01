@@ -67,10 +67,8 @@
 
     <PageStatus Loading="Loading" Progress="@Progress" Error="@ErrorMessage" />
 
-    @if (!string.IsNullOrEmpty(model.UnitId) && !Loading)
-    {
-        <ReportButtons Name="Approvals Report" OnPdf="ApprovalsReportPdfClick" OnXlsx="ApprovalsReportXlsxClick" Disabled="@(!model.Approvals.Any())" />
-    }
+    <ReportButtons Name="Approvals Report" OnPdf="ApprovalsReportPdfClick" OnXlsx="ApprovalsReportXlsxClick"
+                   Disabled="@(Loading || string.IsNullOrEmpty(model.UnitId) || !model.Approvals.Any())" />
 
     <SfGrid @ref="GridInstance" DataSource="@model.Approvals" AllowGrouping="true" AllowFiltering="true">
         <GridGroupSettings Columns="@(new string[] {"achievement_name"})"></GridGroupSettings>

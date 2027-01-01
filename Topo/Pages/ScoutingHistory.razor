@@ -42,14 +42,15 @@
 
 <PageStatus Loading="Loading" Progress="@Progress" Error="@model.ErrorMessage" />
 
+<ReportButtons Name="Scouting History" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+               Disabled="@(Loading || model.History == null || model.History.Sections.Count == 0)" />
+
 @if (model.History != null)
 {
     var history = model.History;
 
     <div class="mb-3">
         <h3>@history.MemberName</h3>
-        <ReportButtons Name="Scouting History" Disabled="@(history.Sections.Count == 0)"
-                       OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" />
     </div>
 
     <ScoutingHistoryView History="history" />

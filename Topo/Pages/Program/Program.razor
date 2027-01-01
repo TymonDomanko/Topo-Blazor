@@ -60,13 +60,10 @@
 
     <PageStatus Loading="Loading" Progress="@Progress" />
 
-    @if (model.Events != null)
-    {
-        <ReportButtons Name="Attendance Report" OnPdf="AttendanceReportPdfClick" OnXlsx="AttendanceReportXlsxClick" Disabled="@(!model.Events.Any())">
-            <ReportButton Name="Term Program" Format="pdf" Disabled="@(!model.Events.Any())" OnClick="TermProgramReportPdfClick" />
-            <ReportButton Name="Term Program" Format="xlsx" Disabled="@(!model.Events.Any())" OnClick="TermProgramReportXlsxClick" />
-        </ReportButtons>
-    }
+    <ReportButtons Name="Attendance Report" OnPdf="AttendanceReportPdfClick" OnXlsx="AttendanceReportXlsxClick" Disabled="@(Loading || model.Events == null || !model.Events.Any())">
+        <ReportButton Name="Term Program" Format="pdf" Disabled="@(Loading || model.Events == null || !model.Events.Any())" OnClick="TermProgramReportPdfClick" />
+        <ReportButton Name="Term Program" Format="xlsx" Disabled="@(Loading || model.Events == null || !model.Events.Any())" OnClick="TermProgramReportXlsxClick" />
+    </ReportButtons>
 
     @if (model.Events != null && model.Events.Any())
     {

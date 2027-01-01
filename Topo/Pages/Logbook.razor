@@ -33,10 +33,11 @@
 
     <PageStatus Loading="Loading" Progress="@Progress" Error="@ErrorMessage" />
 
+    <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick"
+                   Disabled="@(Loading || Logbooks.Count == 0)" />
+
     @if (model.Members != null && model.Members.Any())
     {
-        <ReportButtons Name="Logbook" OnXlsx="LogbookReportXlsxClick" Disabled="@(Loading || Logbooks.Count == 0)" />
-
         @if (Ticked.Count > 0)
         {
             <div class="mb-2">
