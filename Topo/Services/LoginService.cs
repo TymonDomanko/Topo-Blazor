@@ -16,10 +16,17 @@ namespace Topo.Services
         public Task PersistSessionAsync();
         public Task<bool> TryRestoreSessionAsync();
         public Task ClearPersistedSessionAsync();
+        // Removes what is kept in the browser and ends the session at Terrain
+        public Task LogoutAsync();
+        // What someone saved in this browser that has names in it, in words, and removing it
+        public Task<List<string>> SavedWorkAsync();
+        public Task RemoveSavedWorkAsync();
     }
     public class LoginService : ILoginService
     {
         private const string SessionStorageKey = "TopoSession";
+        // Logging out does not wait longer than this for Terrain
+        private static readonly TimeSpan RevokeWait = TimeSpan.FromSeconds(5);
 
         private readonly StorageService _storageService;
         private readonly ITerrainAPIService _terrainAPIService;
@@ -159,6 +166,30 @@ namespace Topo.Services
         public async Task ClearPersistedSessionAsync()
         {
             await _localStorageService.RemoveItemAsync(SessionStorageKey);
+        }
+
+        public async Task LogoutAsync()
+        {
+            await ClearPersistedSessionAsync();
+            try
+            {
+                await _terrainAPIService.RevokeTokenAsync().WaitAsync(RevokeWait);
+            }
+            catch (TimeoutException)
+            {
+                // Terrain is not answering; this browser has forgotten the session either way
+            }
+            _storageService.Logout();
+        }
+
+        public async Task<List<string>> SavedWorkAsync() => BrowserRecords.Describe(await _localStorageService.KeysAsync());
+
+        public Task RemoveSavedWorkAsync() => RemoveAsync(BrowserRecords.IsSavedWork);
+
+        private async Task RemoveAsync(Func<string, bool> which)
+        {
+            var keys = (await _localStorageService.KeysAsync()).Where(which).ToList();
+            await _localStorageService.RemoveItemsAsync(keys);
         }
     }
 }
