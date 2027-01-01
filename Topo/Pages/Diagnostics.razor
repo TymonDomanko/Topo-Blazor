@@ -1,0 +1,110 @@
+@page "/diagnostics"
+@using Topo.Model.Diagnostics
+@inject Topo.Services.StorageService _storageService
+@inject Topo.Services.ILoginService _loginService
+@inject Topo.Model.Cache.DataCache _dataCache
+@inject IJSRuntime JS
+@inject NavigationManager NavigationManager
+
+@* What Topo knows about the sign in and this browser, to send to someone helping with a problem. Everything comes from what Topo already holds:
+   opening this page asks Terrain for nothing. Keep names, member numbers and tokens off it (see DiagnosticsReport). *@
+
+<PageTitle>Topo / Diagnostics</PageTitle>
+
+<div class="mt-3 mb-3 row">
+    <h2>Diagnostics</h2>
+</div>
+
+<p>
+    How Topo sees your sign in and this browser. If you are asked for these details, press Copy details or send a picture of this page.
+    Names (yours, your group's and your units'), member numbers and sign in codes are left off.
+</p>
+
+<div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+    <button type="button" class="btn btn-primary" id="diagnostics-copy" disabled="@(_sections.Count == 0)" @onclick="Copy">Copy details</button>
+    <span role="status" id="diagnostics-message">@_message</span>
+</div>
+
+@foreach (var part in _sections)
+{
+    <h4>@part.Title</h4>
+    <dl class="mb-4">
+        @foreach (var row in part.Rows)
+        {
+            <div class="row border-bottom mx-0 py-2">
+                <dt class="col-sm-4 px-0 fw-normal text-muted">@row.Label</dt>
+                <dd class="col-sm-8 px-0 mb-0">
+                    @foreach (var value in row.Values)
+                    {
+                        <div>@value</div>
+                    }
+                </dd>
+            </div>
+        }
+    </dl>
+}
+
+@code {
+    private IReadOnlyList<DiagnosticsSection> _sections = Array.Empty<DiagnosticsSection>();
+    private string _message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_storageService.IsAuthenticated)
+        {
+            NavigationManager.NavigateTo("index");
+            return;
+        }
+        _sections = await BuildAsync();
+    }
+
+    private async Task<IReadOnlyList<DiagnosticsSection>> BuildAsync()
+    {
+        var sections = new List<DiagnosticsSection>
+        {
+            DiagnosticsReport.RoleSection(_storageService.GetProfilesResult?.profiles, _storageService.OwnUnits, _storageService.IsYouthMember),
+            new("Topo", new DiagnosticsRow[]
+            {
+                new("Version", _storageService.Version)
+            }),
+            new("This browser", new DiagnosticsRow[]
+            {
+                new("Browser", DiagnosticsReport.BrowserText(await UserAgentAsync())),
+                new("Time zone", DiagnosticsReport.TimeZoneText(TimeZoneInfo.Local.Id, TimeZoneInfo.Local.GetUtcOffset(DateTime.Now))),
+                new("Kept data", _dataCache.Enabled ? $"On, {await _dataCache.CountAsync()} items kept" : "Off"),
+                new("Remember Me", await _loginService.IsRememberedAsync() ? "On" : "Off")
+            })
+        };
+        // Logging is for leaders only, as it is in the menu
+        if (!_storageService.IsYouthMember)
+        {
+            sections.Add(new("Logging", new DiagnosticsRow[] { new("Recording", _storageService.LogToQueue ? "On" : "Off") }));
+        }
+        return sections;
+    }
+
+    private async Task<string> UserAgentAsync()
+    {
+        try
+        {
+            return await JS.GetValueAsync<string>("navigator.userAgent");
+        }
+        catch (JSException)
+        {
+            return "";
+        }
+    }
+
+    private async Task Copy()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", DiagnosticsReport.ToText(_sections));
+            _message = "Copied.";
+        }
+        catch (JSException)
+        {
+            _message = "The browser did not allow copying. Send a picture of this page instead.";
+        }
+    }
+}

@@ -24,6 +24,8 @@ namespace Topo.Services
         public Task<GetUserResultModel?> GetUserAsync();
         public Task<GetProfilesResultModel> GetProfilesAsync();
         public Task<GetMembersResultModel?> GetMembersAsync(string selectedUnitId);
+        // The member's own record, with their duty in each of their units
+        public Task<GetMemberResultModel?> GetMemberAsync(string memberId);
         public Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId);
         public Task<GetCalendarsResultModel?> GetCalendarsAsync(string userId);
         // Selects the account's calendars; false when Terrain did not take the change
@@ -208,6 +210,15 @@ namespace Topo.Services
             var getMembersResultModel = DeserializeObject<GetMembersResultModel>(result);
 
             return getMembersResultModel;
+        }
+
+        public async Task<GetMemberResultModel?> GetMemberAsync(string memberId)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{membersAddress}members/{memberId}";
+            var result = await SendRequest(HttpMethod.Get, requestUri);
+            return DeserializeObject<GetMemberResultModel>(result);
         }
 
         public async Task<GetMembersResultModel?> GetMembersForPatrolAsync(string patrolId)
