@@ -1,10 +1,11 @@
 @using Topo.Model.Help
+@using Topo.Model.Login
 @inject NavigationManager _navigation
 @inject Topo.Services.StorageService _storageService
 @implements IDisposable
 
-@* The help icon at the top right of a page: opens the wiki page that documents the page being shown, from the youth help for a youth member.
-   Pages with no wiki page show nothing. *@
+@* The help icon at the top right of a page: opens the wiki page that documents the page being shown, from the help for
+   the viewer's login level (leader, Unit Council youth or other youth). Pages with no wiki page show nothing. *@
 @if (HelpUrl is { } helpUrl)
 {
     <a class="help-icon" href="@helpUrl" target="_blank" rel="noopener noreferrer" title="Help for this page" aria-label="Help for this page (opens the Topo wiki)">
@@ -13,9 +14,9 @@
 }
 
 @code {
-    // signing out leaves the role as it was, so it only counts while signed in. Both youth roles get the youth help.
+    // signing out leaves the role as it was, so it only counts while signed in
     private string? HelpUrl => HelpPages.UrlFor(_navigation.ToBaseRelativePath(_navigation.Uri),
-        _storageService.IsAuthenticated && !_storageService.IsLeader);
+        _storageService.IsAuthenticated ? _storageService.Role : UserRole.Leader);
 
     protected override void OnInitialized()
     {

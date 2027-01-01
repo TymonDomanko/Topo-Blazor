@@ -1,10 +1,27 @@
 using Topo.Model.Help;
+using Topo.Model.Login;
 
 namespace TopoReportFunctionTest
 {
     [TestClass]
     public class HelpPagesTests
     {
+        // The pages in each level's menu (NavMenuItems in the Topo project, which the tests can't reach), and the progress details page
+        // that Personal Progress opens
+        private static readonly string[] YouthMenu =
+        {
+            "", "sia", "siaprogress", "oas", "oasprogress", "milestone", "milestoneprogress", "awards", "logbook", "progress/progress",
+            "progress/details/abc", "program", "programideas", "wallchart", "readytosubmit", "scoutinghistory/member", "settings", "diagnostics"
+        };
+
+        private static readonly string[] CouncilMenu = YouthMenu.Concat(new[]
+        {
+            "approvals/approvals", "approvals/pending", "approvals/massaward", "members", "patrolplanner", "programideas/proposed",
+            "programbuilder", "signinsheet", "attendance", "sectionreport"
+        }).ToArray();
+
+        private static readonly string[] LeaderMenu = CouncilMenu.Concat(new[] { "scoutinghistory/unit", "badgeorder", "logging" }).ToArray();
+
         [TestMethod]
         public void APageLinksToItsOwnWikiPage()
         {
@@ -49,24 +66,55 @@ namespace TopoReportFunctionTest
         }
 
         [TestMethod]
-        public void AYouthMemberGetsTheYouthHelpForThePagesInTheirMenu()
+        public void EveryPageInALevelsMenuOpensThatLevelsOwnHelp()
         {
-            var youthMenu = new[] { "", "index", "logbook", "awards", "progress/progress", "progress/details/abc", "siaprogress", "scoutinghistory/member" };
-            foreach (var address in youthMenu)
+            var levels = new[]
             {
-                StringAssert.StartsWith(HelpPages.PageFor(address, youthMember: true), "Youth-", $"'{address}'");
-                Assert.IsFalse(HelpPages.PageFor(address)!.StartsWith("Youth-"), $"'{address}' for a leader");
+                (Role: UserRole.PlainYouth, Menu: YouthMenu, Prefix: "Youth-"),
+                (Role: UserRole.UnitCouncilYouth, Menu: CouncilMenu, Prefix: "Unit-Council-")
+            };
+            foreach (var (role, menu, prefix) in levels)
+            {
+                foreach (var address in menu)
+                {
+                    var page = HelpPages.PageFor(address, role);
+                    Assert.IsNotNull(page, $"'{address}' for {role}");
+                    StringAssert.StartsWith(page, prefix, $"'{address}'");
+                    Assert.AreEqual(address == "", page == prefix + "Home", $"'{address}' has a page of its own, not the front page: {page}");
+                    CollectionAssert.Contains(HelpPages.AllWikiPages.ToList(), page);
+                }
             }
-            Assert.AreEqual(HelpPages.WikiUrl + "/Youth-Logbook", HelpPages.UrlFor("Logbook/?x=1", youthMember: true));
-            Assert.AreEqual("Youth-Personal-Progress-Details", HelpPages.PageFor("progress/details/abc", youthMember: true));
         }
 
         [TestMethod]
-        public void AYouthMemberOnAnyOtherPageGetsItsUsualHelp()
+        public void ALeaderGetsTheLeadersHelp()
         {
-            Assert.AreEqual("Members", HelpPages.PageFor("members", youthMember: true));
-            Assert.AreEqual("Diagnostics", HelpPages.PageFor("diagnostics", youthMember: true));
-            Assert.IsNull(HelpPages.PageFor("logout", youthMember: true));
+            foreach (var address in LeaderMenu)
+            {
+                var page = HelpPages.PageFor(address, UserRole.Leader);
+                Assert.IsNotNull(page, $"'{address}'");
+                Assert.IsFalse(page.StartsWith("Youth-") || page.StartsWith("Unit-Council-"), $"'{address}': {page}");
+            }
+        }
+
+        [TestMethod]
+        public void ALevelsPagesAreNamedAfterTheLeadersPage()
+        {
+            Assert.AreEqual(HelpPages.WikiUrl + "/Youth-Logbook", HelpPages.UrlFor("Logbook/?x=1", UserRole.PlainYouth));
+            Assert.AreEqual(HelpPages.WikiUrl + "/Unit-Council-Members", HelpPages.UrlFor("members", UserRole.UnitCouncilYouth));
+            Assert.AreEqual("Youth-Personal-Progress-Details", HelpPages.PageFor("progress/details/abc", UserRole.PlainYouth));
+            Assert.AreEqual("Unit-Council-Personal-Progress-Details", HelpPages.PageFor("progress/details/abc", UserRole.UnitCouncilYouth));
+            Assert.AreEqual("Youth-Scouting-History", HelpPages.PageFor("scoutinghistory/member", UserRole.PlainYouth));
+            Assert.AreEqual("Unit-Council-Scouting-History", HelpPages.PageFor("scoutinghistory/member", UserRole.UnitCouncilYouth));
+        }
+
+        [TestMethod]
+        public void APageOutsideTheLevelsMenuOpensTheFrontPageOfItsHelp()
+        {
+            Assert.AreEqual("Youth-Home", HelpPages.PageFor("members", UserRole.PlainYouth));
+            Assert.AreEqual("Unit-Council-Home", HelpPages.PageFor("badgeorder", UserRole.UnitCouncilYouth));
+            Assert.IsNull(HelpPages.PageFor("logout", UserRole.PlainYouth));
+            Assert.IsNull(HelpPages.PageFor("login", UserRole.UnitCouncilYouth));
         }
 
         [TestMethod]

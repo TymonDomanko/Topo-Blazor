@@ -1,3 +1,5 @@
+using Topo.Model.Login;
+
 namespace Topo.Model.Help
 {
     // Which page of the Topo wiki documents each page of Topo. A page, or sub page, that has help has its own wiki page, so the help icon at
@@ -66,42 +68,60 @@ namespace Topo.Model.Help
             ("progress/details/", "Personal-Progress-Details"),
         };
 
-        // Youth members have help of their own for the pages in their menu
-        private static readonly Dictionary<string, string> YouthPages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        // Each login level has help of its own, with its own side menu in the wiki, so nobody is sent to help for pages they don't have. A
+        // level's page is named after the leaders' page with the level in front ("Youth-OAS" beside "OAS"). These are the leaders' pages that
+        // each of the other levels has its own version of: the pages in that level's menu (NavMenuItems).
+        private const string CouncilPrefix = "Unit-Council-";
+        private const string YouthPrefix = "Youth-";
+
+        private static readonly string[] YouthPages =
         {
-            [""] = "Youth-Home",
-            ["index"] = "Youth-Home",
-            ["logbook"] = "Youth-Logbook",
-            ["awards"] = "Youth-Additional-Awards",
-            ["progress/progress"] = "Youth-Personal-Progress",
-            ["siaprogress"] = "Youth-SIA-Progress",
-            ["scoutinghistory/member"] = "Youth-Scouting-History",
+            "Home-Page", "SIA", "SIA-Progress", "OAS", "OAS-Progress", "Milestone", "Milestone-Progress", "Additional-Awards", "Logbook",
+            "Personal-Progress", "Personal-Progress-Details", "Program", "Program-Ideas", "Wallchart", "Ready-to-Submit",
+            "Scouting-History-Member", "Settings", "Diagnostics",
         };
 
-        private static readonly (string Prefix, string Page)[] YouthPrefixes =
+        // The unit council's menu is everything in the youth one, and the unit's pages
+        private static readonly string[] CouncilPages = YouthPages.Concat(new[]
         {
-            ("progress/details/", "Youth-Personal-Progress-Details"),
-        };
+            "Approvals", "Pending-Approvals", "Mass-Awarding", "Members", "Patrol-Planner", "Proposed-Activities", "Program-Builder",
+            "Sign-In-Sheet", "Attendance", "Section-Group-Report",
+        }).ToArray();
 
         // The wiki page for a page's address within Topo ("members", "/members?x=1" and "Progress/Details/abc" all work), or null when the
-        // page has none. A youth member gets the youth help where there is some, and otherwise the same page as anyone else.
-        public static string? PageFor(string? path, bool youthMember = false)
+        // page has none. A youth gets their own level's version, and on a page that isn't in their menu the front page of their level's help.
+        public static string? PageFor(string? path, UserRole role = UserRole.Leader)
         {
-            var key = Normalise(path);
-            if (youthMember && Find(key, YouthPages, YouthPrefixes) is { } youthPage)
+            if (Find(Normalise(path), Pages, Prefixes) is not { } page)
             {
-                return youthPage;
+                return null;
             }
-            return Find(key, Pages, Prefixes);
+            return role switch
+            {
+                UserRole.UnitCouncilYouth => LevelPage(CouncilPrefix, CouncilPages, page),
+                UserRole.PlainYouth => LevelPage(YouthPrefix, YouthPages, page),
+                _ => page
+            };
         }
 
-        public static string? UrlFor(string? path, bool youthMember = false) =>
-            PageFor(path, youthMember) is { } page ? WikiUrl + "/" + page : null;
+        public static string? UrlFor(string? path, UserRole role = UserRole.Leader) =>
+            PageFor(path, role) is { } page ? WikiUrl + "/" + page : null;
 
         // Every wiki page that should exist, once each: the checklist for writing the documentation
         public static IReadOnlyList<string> AllWikiPages =>
-            Pages.Values.Concat(Prefixes.Select(p => p.Page)).Concat(YouthPages.Values).Concat(YouthPrefixes.Select(p => p.Page))
+            Pages.Values.Concat(Prefixes.Select(p => p.Page))
+                .Concat(CouncilPages.Select(p => LevelPage(CouncilPrefix, CouncilPages, p)))
+                .Concat(YouthPages.Select(p => LevelPage(YouthPrefix, YouthPages, p)))
                 .Distinct(StringComparer.Ordinal).OrderBy(p => p, StringComparer.Ordinal).ToList();
+
+        private static string LevelPage(string prefix, string[] levelPages, string page) =>
+            prefix + page switch
+            {
+                // a youth has only their own history, so there is no member's and unit's to tell apart
+                "Scouting-History-Member" => "Scouting-History",
+                "Home-Page" => "Home",
+                _ => levelPages.Contains(page) ? page : "Home"
+            };
 
         private static string? Find(string key, Dictionary<string, string> pages, (string Prefix, string Page)[] prefixes)
         {
