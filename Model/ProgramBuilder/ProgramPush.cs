@@ -11,10 +11,32 @@ namespace Topo.Model.ProgramBuilder
         public string Body { get; set; } = string.Empty;
         public bool Success => StatusCode >= 200 && StatusCode < 300;
         public bool NotAllowed => StatusCode == 401 || StatusCode == 403;
+        // Why it was refused, when that is known: what Terrain said, unless something better is put here
+        public string Reason
+        {
+            get => _reason != "" ? _reason : TerrainsReason();
+            set => _reason = value;
+        }
+        private string _reason = "";
 
         public string Message => StatusCode == 0 ? "Terrain gave no answer the browser would pass on (it could not be reached, or it answered with an error that the browser blocks); nothing was added"
-            : NotAllowed ? "Terrain refused it (you may not have permission to change that calendar)"
+            : NotAllowed ? "Terrain refused it" + (Reason == "" ? " (you may not have permission)" : $": {Reason.TrimEnd('.')}")
             : $"Terrain answered {StatusCode}" + (Body.Trim() == "" ? "" : ": " + (Body.Trim().Length > 200 ? Body.Trim().Substring(0, 200) + "..." : Body.Trim()));
+
+        // Terrain's answers to what it refuses are { "message": "..." }
+        private string TerrainsReason()
+        {
+            try
+            {
+                var message = JsonNode.Parse(Body) is JsonObject answer && answer["message"] is JsonValue value && value.TryGetValue<string>(out var text) ? text.Trim() : "";
+                return message.Length > 200 ? message.Substring(0, 200) + "..." : message;
+            }
+            catch (JsonException)
+            {
+                // a page or nothing at all, which says nothing worth showing
+                return "";
+            }
+        }
     }
 
     public enum ProgramPushOutcome
@@ -58,6 +80,8 @@ namespace Topo.Model.ProgramBuilder
         public string Calendar { get; set; } = string.Empty;
         public string JointUnitId { get; set; } = string.Empty;
         public TerrainContext? Context { get; set; }
+        // The unit whose calendar it changes, in the program of the unit given; none for the group's
+        public string ChangesUnit(string unitId) => JointUnitId != "" ? JointUnitId : Event.Row.ForGroup ? "" : unitId;
     }
 
     // What a push would do, worked out from what Terrain has now; nothing has been sent
@@ -72,6 +96,9 @@ namespace Topo.Model.ProgramBuilder
         // The ids of the events in Terrain now, so what is new afterwards can be told from them
         public HashSet<string> ExistingIds { get; set; } = new HashSet<string>();
         public string Error { get; set; } = string.Empty;
+        // The units whose council the leader is not on, and is put on while this is sent
+        public List<string> Councils { get; set; } = new List<string>();
+        public IEnumerable<string> UnitsToChange(string unitId) => Items.Concat(Updates).Select(i => i.ChangesUnit(unitId)).Where(u => u != "").Distinct();
         public bool HasWork => Error == "" && (Items.Count > 0 || Updates.Count > 0);
     }
 
@@ -80,6 +107,9 @@ namespace Topo.Model.ProgramBuilder
         public List<ProgramPushItem> Items { get; set; } = new List<ProgramPushItem>();
         // Why it stopped early, if it did
         public string Stopped { get; set; } = string.Empty;
+        // What was done about the leader's unit councils, and whether that is something for them to put right
+        public string CouncilNote { get; set; } = string.Empty;
+        public bool CouncilWarning { get; set; }
         public int SentCount => Items.Count(i => i.Outcome is ProgramPushOutcome.Sent or ProgramPushOutcome.Created or ProgramPushOutcome.Updated);
         public bool AllSent => Items.Count > 0 && SentCount == Items.Count;
     }

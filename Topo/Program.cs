@@ -44,6 +44,7 @@ builder.Services.AddScoped<IUnitReportService, UnitReportService>();
 builder.Services.AddScoped<ISectionReportService, SectionReportService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IProgramBuilderService, ProgramBuilderService>();
+builder.Services.AddScoped<IUnitCouncilService, UnitCouncilService>();
 
 builder.Services.AddScoped<SpinnerService>();
 // test build only: holds back changes to Terrain unless Settings allows them

@@ -21,8 +21,9 @@ namespace Topo.Services
         // The activities the unit's youth have proposed in Terrain, to be offered as ideas; null when Terrain could not be read
         public Task<List<ProposedActivityModel>?> GetProposals(string unitId);
         // What adding the program to the unit's calendar in Terrain would do, from what Terrain has now; nothing is sent
-        // Cancels an activity in Terrain; what Terrain answered
-        public Task<TerrainWriteResult> DeleteEvent(string eventId);
+        // Cancels an activity in Terrain, on the calendar of the unit given (none for the group's); what Terrain answered, and what was done about the
+        // leader's unit councils
+        public Task<(TerrainWriteResult Result, string CouncilNote)> DeleteEvent(string eventId, string unitId);
         public Task<ProgramPushPlan> PreparePush(ProgramDraft draft, TerrainContext context, Action<string>? progress = null, CancellationToken cancellationToken = default);
         // Adds what the plan says, one at a time, then looks for each in Terrain and keeps its id on the program's row
         public Task<ProgramPushResult> Push(ProgramPushPlan plan, ProgramDraft draft, TerrainContext context, Action<string>? progress = null, CancellationToken cancellationToken = default);
@@ -38,14 +39,16 @@ namespace Topo.Services
         private readonly ITerrainAPIService _terrainAPIService;
         private readonly IProgramService _programService;
         private readonly IUnitReportService _unitReportService;
+        private readonly IUnitCouncilService _unitCouncilService;
 
-        public ProgramBuilderService(StorageService storageService, IMembersService membersService, ITerrainAPIService terrainAPIService, IProgramService programService, IUnitReportService unitReportService)
+        public ProgramBuilderService(StorageService storageService, IMembersService membersService, ITerrainAPIService terrainAPIService, IProgramService programService, IUnitReportService unitReportService, IUnitCouncilService unitCouncilService)
         {
             _storageService = storageService;
             _membersService = membersService;
             _terrainAPIService = terrainAPIService;
             _programService = programService;
             _unitReportService = unitReportService;
+            _unitCouncilService = unitCouncilService;
         }
 
         public async Task<(List<string> Patrols, List<TerrainLeader> Leaders)> GetPeople(string unitId)
@@ -98,7 +101,16 @@ namespace Topo.Services
 
         public Task<List<ProposedActivityModel>?> GetProposals(string unitId) => _terrainAPIService.GetProposedActivitiesAsync(unitId);
 
-        public Task<TerrainWriteResult> DeleteEvent(string eventId) => _terrainAPIService.DeleteEventAsync(eventId);
+        public async Task<(TerrainWriteResult Result, string CouncilNote)> DeleteEvent(string eventId, string unitId)
+        {
+            if (unitId == "")
+            {
+                return (await _terrainAPIService.DeleteEventAsync(eventId), "");
+            }
+            var result = new TerrainWriteResult();
+            var visit = await _unitCouncilService.While(new[] { unitId }, async send => result = await send(unitId, () => _terrainAPIService.DeleteEventAsync(eventId)));
+            return (result, visit.Note);
+        }
 
         public async Task<ProgramPushPlan> PreparePush(ProgramDraft draft, TerrainContext context, Action<string>? progress = null, CancellationToken cancellationToken = default)
         {
@@ -131,6 +143,7 @@ namespace Topo.Services
                 candidates[i].BodyJson = body;
                 plan.Updates.Add(candidates[i]);
             }
+            plan.Councils = await _unitCouncilService.NeededFor(plan.UnitsToChange(context.UnitId));
             return plan;
         }
 
@@ -175,10 +188,15 @@ namespace Topo.Services
             // what is changed is worked out from Terrain as it is now, whatever page asked
             using var live = CacheScope.Outside();
             // the new ones first, then the changes; and the other units' copies after everything for this unit, as they go only with it
-            var result = await ProgramPush.Run(plan.Items.Concat(plan.Updates).OrderBy(i => i.JointUnitId != ""), item => item.Kind == ProgramPushKind.Update
+            Task<TerrainWriteResult> Write(ProgramPushItem item) => item.Kind == ProgramPushKind.Update
                 ? _terrainAPIService.UpdateEventAsync(item.EventId, item.BodyJson)
-                : item.JointUnitId == "" && item.Event.Row.ForGroup ? _terrainAPIService.CreateGroupActivityAsync(context.GroupId, item.Body)
-                : _terrainAPIService.CreateUnitEventAsync(item.JointUnitId == "" ? context.UnitId : item.JointUnitId, item.Body), progress);
+                : item.ChangesUnit(context.UnitId) == "" ? _terrainAPIService.CreateGroupActivityAsync(context.GroupId, item.Body)
+                : _terrainAPIService.CreateUnitEventAsync(item.ChangesUnit(context.UnitId), item.Body);
+            var result = new ProgramPushResult();
+            var visit = await _unitCouncilService.While(plan.UnitsToChange(context.UnitId), async send =>
+                result = await ProgramPush.Run(plan.Items.Concat(plan.Updates).OrderBy(i => i.JointUnitId != ""), item => send(item.ChangesUnit(context.UnitId), () => Write(item)), progress), progress);
+            result.CouncilNote = visit.Note;
+            result.CouncilWarning = visit.Warning != "";
             if (result.SentCount > 0)
             {
                 progress?.Invoke("Checking Terrain");

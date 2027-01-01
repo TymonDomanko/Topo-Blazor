@@ -26,6 +26,8 @@ namespace Topo.Controller
 
         [Inject]
         public IProgramBuilderService _programBuilderService { get; set; }
+        [Inject]
+        public IUnitCouncilService _unitCouncilService { get; set; }
 
         [Inject]
         public IReportService _reportService { get; set; }
@@ -102,6 +104,10 @@ namespace Topo.Controller
                 return;
             }
 
+            if (_storageService.IsLeader)
+            {
+                _ = PutCouncilsRight();
+            }
             GroupName = _storageService.GroupNameDisplay;
             Units = _storageService.Units ?? new Dictionary<string, string>();
             // the unit already chosen this session, else the one used here last time, so the program is there again when the page is opened
@@ -119,6 +125,27 @@ namespace Topo.Controller
                 await LoadUnit(unitId);
             }
         }
+
+        // Takes the leader off a unit council that they were left on when the page was closed part way through a push
+        private async Task PutCouncilsRight()
+        {
+            try
+            {
+                var visit = await _unitCouncilService.PutRightAsync();
+                if (visit != null && (visit.Left.Count > 0 || visit.Warning != ""))
+                {
+                    CouncilMessage = visit.Warning != "" ? visit.Warning
+                        : $"You had been left on the Unit Council of {string.Join(" and ", visit.Left)} when Topo was closed during a push, and have been taken off it.";
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception)
+            {
+                // it is tried again when the page is next opened
+            }
+        }
+
+        public string CouncilMessage { get; private set; } = "";
 
         private const string LastUnitKey = "ProgramBuilder_LastUnit";
 
@@ -896,18 +923,18 @@ namespace Topo.Controller
                     return;
                 }
                 ErrorMessage = "";
-                var result = await _programBuilderService.DeleteEvent(eventId);
+                var (result, councilNote) = await _programBuilderService.DeleteEvent(eventId, unitId);
                 if (!result.Success)
                 {
                     if (UnitId == programUnitId)
                     {
-                        ErrorMessage = $"\"{row.Activity}\" was not deleted from {name}'s calendar: {result.Message}.";
+                        ErrorMessage = $"\"{row.Activity}\" was not deleted from {name}'s calendar: {result.Message}. {councilNote}".TrimEnd();
                     }
                     return;
                 }
                 if (UnitId == programUnitId)
                 {
-                    Message = $"\"{row.Activity}\" was deleted from {name}'s calendar in Terrain.";
+                    Message = $"\"{row.Activity}\" was deleted from {name}'s calendar in Terrain. {councilNote}".TrimEnd();
                 }
             }
             row.Joint.Remove(unitId);
@@ -1141,7 +1168,8 @@ namespace Topo.Controller
             var loadId = _loadId;
             var unitId = UnitId;
             var program = draft;
-            var result = await _programBuilderService.DeleteEvent(row.TerrainEventId);
+            var (result, councilNote) = await _programBuilderService.DeleteEvent(row.TerrainEventId, row.ForGroup ? "" : unitId);
+            var councilNotes = new List<string> { councilNote };
             var failed = new List<string>();
             if (result.Success)
             {
@@ -1149,7 +1177,8 @@ namespace Topo.Controller
                 row.RowAsRead = row.EventAsRead = "";
                 foreach (var copy in copies)
                 {
-                    var copyResult = await _programBuilderService.DeleteEvent(copy.Value);
+                    var (copyResult, copyNote) = await _programBuilderService.DeleteEvent(copy.Value, copy.Key);
+                    councilNotes.Add(copyNote);
                     if (copyResult.Success)
                     {
                         row.Joint[copy.Key] = "";
@@ -1171,10 +1200,10 @@ namespace Topo.Controller
             }
             if (!result.Success)
             {
-                ErrorMessage = $"\"{row.Activity}\" was not deleted from Terrain: {result.Message}.";
+                ErrorMessage = $"\"{row.Activity}\" was not deleted from Terrain: {result.Message}. {councilNote}".TrimEnd();
                 return;
             }
-            Message = $"\"{row.Activity}\" was deleted from {(row.ForGroup ? "the group's" : "the unit's")} calendar in Terrain.";
+            Message = $"\"{row.Activity}\" was deleted from {(row.ForGroup ? "the group's" : "the unit's")} calendar in Terrain. {string.Join(" ", councilNotes.Where(n => n != ""))}".TrimEnd();
             ErrorMessage = string.Join(" ", failed);
             await Save();
             if (failed.Count == 0)

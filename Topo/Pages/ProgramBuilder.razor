@@ -29,6 +29,10 @@
 </div>
 
 <PageStatus Loading="Busy" Progress="@Progress" Error="@ErrorMessage" />
+@if (CouncilMessage != "")
+{
+    <div class="alert alert-warning mt-2" role="status">@CouncilMessage</div>
+}
 @if (ReadUtc != null)
 {
     <DataAgeLine What="Activities" ReadUtc="ReadUtc" />
@@ -523,6 +527,10 @@
                                 <span> @PushResult.Stopped</span>
                             }
                         </p>
+                        @if (PushResult.CouncilNote != "")
+                        {
+                            <p class="@(PushResult.CouncilWarning ? "text-danger" : "text-muted")">@PushResult.CouncilNote</p>
+                        }
                         <ul>
                             @foreach (var item in PushResult.Items)
                             {
@@ -577,6 +585,13 @@
                                         <li>@CalendarTag(item)@item.Summary</li>
                                     }
                                 </ul>
+                            }
+                            @if (PushPlan.Councils.Count > 0)
+                            {
+                                <p>
+                                    Terrain lets only a unit's council change its calendar, and you are not on the council of <strong>@string.Join(" and ", PushPlan.Councils)</strong>.
+                                    Topo puts you on it while this is sent, and takes you off again straight after.
+                                </p>
                             }
                         }
                         else
