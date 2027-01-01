@@ -142,15 +142,15 @@
     <PageStatus Loading="Busy" Progress="@Progress" Error="@model.ErrorMessage" />
 </EditForm>
 
+<ReportButtons Name="@ReportName" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+               Disabled="@(Busy || Result == null || Result.Report.Sections.Count == 0)">
+    @if (Result != null && !string.IsNullOrEmpty(model.Message))
+    {
+        <span class="ms-3 text-success">@model.Message</span>
+    }
+</ReportButtons>
+
 @if (Result != null)
 {
-    <ReportButtons Name="@ReportName" Disabled="@(Busy || Result.Report.Sections.Count == 0)"
-                   OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))">
-        @if (!string.IsNullOrEmpty(model.Message))
-        {
-            <span class="ms-3 text-success">@model.Message</span>
-        }
-    </ReportButtons>
-
     <SectionReportView Report="Result.Report" LeaderStatusChanged="SetLeaderStatus" />
 }

@@ -40,6 +40,8 @@ namespace Topo.Controller
         public bool NotAllowed;
 
         public ProgressDetailsPageViewModel model = new ProgressDetailsPageViewModel();
+        // The Scout's progress has been read, so there is something to report on
+        public bool Loaded;
 
         protected override async Task OnInitializedAsync()
         {
@@ -62,6 +64,7 @@ namespace Topo.Controller
             model.DisableCoreOAS = model.OASSummaries
                 .Where(o => o.Stream == "bushcraft" || o.Stream == "bushwalking" || o.Stream == "camping")
                 .Where(o => o.Awarded == DateTime.MinValue).Count() == 0 ? "disable" : null;
+            Loaded = true;
         }
 
         internal async Task ProgressPdfClick()

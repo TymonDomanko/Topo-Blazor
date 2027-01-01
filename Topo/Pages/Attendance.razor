@@ -79,10 +79,11 @@
 
     <PageStatus Loading="Busy" Progress="@Progress" Error="@model.ErrorMessage" />
 
+    <ReportButtons Name="Attendance" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))"
+                   Disabled="@(Busy || Report == null || Report.Tables.Count == 0)" />
+
     @if (Report != null)
     {
-        <ReportButtons Name="Attendance" OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))" Disabled="@(Report.Tables.Count == 0)" />
-
         <AttendancePreview Report="Report" />
     }
 </EditForm>
