@@ -59,7 +59,9 @@ namespace Topo.Model.ProgramBuilder
                 row.Date = date;
                 row.EndDate = null;
                 row.Duty = "";
-                if (!row.Skipped && !row.NoDuty && patrols.Count > 0)
+                // the group's activity has none of the unit's patrols on duty, so the cycle carries on without it
+                var noDuty = row.NoDuty || row.ForGroup;
+                if (!row.Skipped && !noDuty && patrols.Count > 0)
                 {
                     // a patrol put on duty by hand does not use up a turn in the cycle
                     if (row.DutyPatrol != "")
@@ -72,7 +74,7 @@ namespace Topo.Model.ProgramBuilder
                         counted++;
                     }
                 }
-                else if (!row.Skipped && !row.NoDuty)
+                else if (!row.Skipped && !noDuty)
                 {
                     row.Duty = row.DutyPatrol;
                 }
@@ -102,7 +104,8 @@ namespace Topo.Model.ProgramBuilder
         {
             Id = row.Id, Kind = row.Kind, Date = row.Date, EndDate = row.EndDate, Activity = row.Activity, Game = row.Game, Location = row.Location,
             Leader = row.Leader, DutyPatrol = row.DutyPatrol, NoDuty = row.NoDuty, Skipped = row.Skipped, ChallengeArea = row.ChallengeArea, TerrainEventId = row.TerrainEventId,
-            StartTime = row.StartTime, EndTime = row.EndTime, ScoutMethod = row.ScoutMethod.ToList()
+            StartTime = row.StartTime, EndTime = row.EndTime, ScoutMethod = row.ScoutMethod.ToList(),
+            ForGroup = row.ForGroup, Joint = new Dictionary<string, string>(row.Joint), NotJoint = row.NotJoint.ToList(), RowAsRead = row.RowAsRead, EventAsRead = row.EventAsRead
         };
     }
 }

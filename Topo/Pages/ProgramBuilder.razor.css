@@ -879,3 +879,23 @@
     border-color: #d98a1f;
     color: #8a5a0b;
 }
+
+/* whose activity it is, when it is the group's or joint with another unit, and the choice of it */
+.shared-note {
+    font-size: .8rem;
+    font-weight: 600;
+}
+
+.shared-pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-top: .25rem;
+}
+
+/* a choice that can't be changed looks like the boxes that can't be */
+.choice-toggle:disabled,
+.night-duty:disabled {
+    background-color: var(--bs-secondary-bg, #e9ecef);
+    cursor: default;
+}

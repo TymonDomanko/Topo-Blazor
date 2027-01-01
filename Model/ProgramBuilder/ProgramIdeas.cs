@@ -50,6 +50,10 @@ namespace Topo.Model.ProgramBuilder
             }
 
             var row = Edit(draft, night);
+            if (ProgramGroup.IsHeld(row))
+            {
+                return false;
+            }
             var replaced = Take(row);
             row.Activity = idea.Title;
             row.Game = idea.Game;
@@ -66,8 +70,8 @@ namespace Topo.Model.ProgramBuilder
         }
 
         // Move what is on a night to another night; when the other has something the two swap. False when there is nothing to move or a night is
-        // not one that is running.
-        public static bool Move(ProgramDraft draft, DateTime from, DateTime to)
+        // not one that is running, or when either has a group activity that only a group leader can move.
+        public static bool Move(ProgramDraft draft, DateTime from, DateTime to, bool canEditGroup = false)
         {
             if (from.Date == to.Date || !IsOpenNight(draft, from) || !IsOpenNight(draft, to))
             {
@@ -80,16 +84,30 @@ namespace Topo.Model.ProgramBuilder
             }
 
             var target = Edit(draft, to);
+            if (ProgramGroup.Locked(source, canEditGroup) || ProgramGroup.Locked(target, canEditGroup))
+            {
+                return false;
+            }
+            // the group's activity keeps its own times, which are not the night's
+            if (source.ForGroup || target.ForGroup)
+            {
+                (source.StartTime, source.EndTime, target.StartTime, target.EndTime) = (target.StartTime, target.EndTime, source.StartTime, source.EndTime);
+            }
+            (source.ForGroup, target.ForGroup) = (target.ForGroup, source.ForGroup);
+            (source.Joint, target.Joint) = (target.Joint, source.Joint);
+            (source.NotJoint, target.NotJoint) = (target.NotJoint, source.NotJoint);
+            (source.RowAsRead, target.RowAsRead) = (target.RowAsRead, source.RowAsRead);
+            (source.EventAsRead, target.EventAsRead) = (target.EventAsRead, source.EventAsRead);
             var (activity, game, location, area, eventId, method) = (source.Activity, source.Game, source.Location, source.ChallengeArea, source.TerrainEventId, source.ScoutMethod);
             (source.Activity, source.Game, source.Location, source.ChallengeArea, source.TerrainEventId, source.ScoutMethod) = (target.Activity, target.Game, target.Location, target.ChallengeArea, target.TerrainEventId, target.ScoutMethod);
             (target.Activity, target.Game, target.Location, target.ChallengeArea, target.TerrainEventId, target.ScoutMethod) = (activity, game, location, area, eventId, method);
             return true;
         }
 
-        // Take what is on a night back to the ideas. False when there was nothing on it.
+        // Take what is on a night back to the ideas. False when there was nothing on it, or it is the group's or on other units' calendars too.
         public static bool Unassign(ProgramDraft draft, DateTime night)
         {
-            if (!draft.NightEdits.TryGetValue(ProgramPlanner.NightKey(night), out var row))
+            if (!draft.NightEdits.TryGetValue(ProgramPlanner.NightKey(night), out var row) || ProgramGroup.IsHeld(row))
             {
                 return false;
             }
@@ -112,6 +130,10 @@ namespace Topo.Model.ProgramBuilder
             var idea = new ProgramIdea { Title = row.Activity, Game = row.Game, Location = row.Location, ChallengeArea = row.ChallengeArea };
             row.Activity = row.Game = row.Location = row.ChallengeArea = row.TerrainEventId = "";
             row.ScoutMethod = new List<string>();
+            row.ForGroup = false;
+            row.Joint = new Dictionary<string, string>();
+            row.NotJoint = new List<string>();
+            row.RowAsRead = row.EventAsRead = "";
             return idea;
         }
 

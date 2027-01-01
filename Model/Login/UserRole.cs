@@ -28,6 +28,13 @@ namespace Topo.Model.Login
         private static bool HasGroupLeaderRole(IEnumerable<Profile> profiles) =>
             profiles.Any(p => p.group?.roles != null && p.group.roles.Any(x => x == "group-leader" || x.StartsWith("support-leader-group-")));
 
+        // Whether the member is a group leader of the group, whose calendar they can then change
+        public static bool IsGroupLeader(IEnumerable<Profile> profiles, string groupId) =>
+            groupId != "" && profiles.Any(p => p.group?.id == groupId && p.group.roles != null && p.group.roles.Contains("group-leader"));
+
+        // Whether the member's role in the unit is one that changes what it has. A youth's is not (seen as unit-member and unit-submission-write).
+        public static bool CanWriteUnit(Profile profile) => profile.unit?.roles != null && profile.unit.roles.Contains("unit-write");
+
         private static bool HasUnitCouncilRole(IEnumerable<Profile> profiles) =>
             profiles.Any(p => p.unit?.roles != null && p.unit.roles.Any(x => x == "unit-council"));
 
