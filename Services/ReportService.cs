@@ -1286,8 +1286,8 @@ namespace Topo.Services
                 }
             }
 
-            // Youth by section then leaders (see SignInSheetLayout); a labelled heading row above each group.
-            var groups = SignInSheetLayout.GetGroups(memberListModel, displayNames);
+            // Youth by section then leaders, or one list in Terrain's order (see SignInSheetLayout); a labelled heading row above each group.
+            var groups = SignInSheetLayout.GetGroups(memberListModel, displayNames, options.Sort);
             // the first row of each page after the first, so the height of each page can be added up
             var pageBreakRows = new List<int>();
             if (!groups.Any())

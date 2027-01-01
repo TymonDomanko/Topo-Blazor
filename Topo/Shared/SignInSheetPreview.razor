@@ -115,6 +115,6 @@ else
     protected override void OnParametersSet()
     {
         _displayNames = SignInSheetLayout.GetDisplayNames(Members, Options.UseFullNames);
-        _groups = SignInSheetLayout.GetGroups(Members, _displayNames);
+        _groups = SignInSheetLayout.GetGroups(Members, _displayNames, Options.Sort);
     }
 }

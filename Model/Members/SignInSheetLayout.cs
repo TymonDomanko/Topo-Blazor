@@ -1,3 +1,5 @@
+using Topo.Model.Program;
+
 namespace Topo.Model.Members
 {
     public class SignInSheetGroup
@@ -12,6 +14,15 @@ namespace Topo.Model.Members
     public static class SignInSheetLayout
     {
         private static readonly string[] SectionOrder = { "joey", "cub", "scout", "venturer", "rover" };
+
+        // The orders to choose from, as the sign in sheet page lists them
+        public static readonly (SignInSheetSort Sort, string Name)[] SortChoices =
+        {
+            (SignInSheetSort.Topo, "Topo's order (by patrol, patrol leaders first)"),
+            (SignInSheetSort.Terrain, "Terrain's order (first name, leaders mixed in)"),
+            (SignInSheetSort.FirstName, "First name, leaders at the end"),
+            (SignInSheetSort.Surname, "Surname, leaders at the end"),
+        };
 
         // First name only by default; where several people share a first name, the first letters of
         // their surname are added (one more letter at a time) until each name is unique. Anyone whose
@@ -59,20 +70,42 @@ namespace Topo.Model.Members
         }
 
         // Youth grouped by section (Joeys first through Rovers) when members came from more than one
-        // section, otherwise one list; adult leaders are always listed separately at the end.
-        public static List<SignInSheetGroup> GetGroups(IEnumerable<MemberListModel> members, Dictionary<string, string> displayNames)
+        // section, otherwise one list; adult leaders are listed separately at the end. Terrain's order is the
+        // exception: it has no groups, so the sheet can be read down alongside Terrain's own list.
+        public static List<SignInSheetGroup> GetGroups(IEnumerable<MemberListModel> members, Dictionary<string, string> displayNames,
+            SignInSheetSort sort = SignInSheetSort.Topo)
         {
             var memberList = members.ToList();
-            // The unit leader first, then by patrol (people without one last); within a patrol the patrol
-            // leader then the assistant patrol leader then everyone else alphabetically by the name shown.
-            List<MemberListModel> Ordered(IEnumerable<MemberListModel> people) =>
-                people
+            if (sort == SignInSheetSort.Terrain)
+            {
+                // Terrain compares first names character by character, so a capital comes before any small letter
+                var everyone = memberList
+                    .OrderBy(m => m.first_name ?? "", StringComparer.Ordinal)
+                    .ThenBy(m => m.last_name ?? "", StringComparer.Ordinal)
+                    .ToList();
+                return everyone.Any() ? new List<SignInSheetGroup> { new SignInSheetGroup { Members = everyone } } : new List<SignInSheetGroup>();
+            }
+
+            List<MemberListModel> Ordered(IEnumerable<MemberListModel> people) => sort switch
+            {
+                SignInSheetSort.FirstName => people
+                    .OrderBy(m => (m.first_name ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(m => (m.last_name ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                SignInSheetSort.Surname => people
+                    .OrderBy(m => (m.last_name ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(m => (m.first_name ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                // The unit leader first, then by patrol (people without one last); within a patrol the patrol
+                // leader then the assistant patrol leader then everyone else alphabetically by the name shown.
+                _ => people
                     .OrderBy(m => m.patrol_duty == "UL" ? 0 : 1)
                     .ThenBy(m => string.IsNullOrWhiteSpace(m.patrol_name) ? 1 : 0)
                     .ThenBy(m => m.patrol_name ?? "", StringComparer.OrdinalIgnoreCase)
                     .ThenBy(m => DutyRank(m.patrol_duty))
                     .ThenBy(m => displayNames[m.id], StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                    .ToList()
+            };
 
             var groups = new List<SignInSheetGroup>();
             var youthSections = memberList
