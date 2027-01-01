@@ -288,6 +288,12 @@ namespace Topo.Controller
             await SaveOptions();
         }
 
+        internal async Task SortChange(ChangeEventArgs e)
+        {
+            model.Options.Sort = Enum.Parse<SignInSheetSort>(e.Value?.ToString() ?? "");
+            await SaveOptions();
+        }
+
         internal async Task AttendanceModeChange(ChangeEventArgs e)
         {
             model.Options.UseTimeInOutSignature = e.Value?.ToString() == "timeinout";

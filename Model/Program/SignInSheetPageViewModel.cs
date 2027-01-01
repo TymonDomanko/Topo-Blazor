@@ -1,5 +1,16 @@
 namespace Topo.Model.Program
 {
+    // How the people on a sign in sheet are ordered. Topo's order is first so that options saved before there was a choice keep it.
+    public enum SignInSheetSort
+    {
+        // The unit leader, then by patrol with the patrol's leaders first
+        Topo,
+        // Everyone in one list by first name, as Terrain lists an event's invitees
+        Terrain,
+        FirstName,
+        Surname
+    }
+
     public class SignInSheetOptions
     {
         public bool UseFullNames { get; set; } = false;
@@ -7,6 +18,7 @@ namespace Topo.Model.Program
         public bool IncludeParticipationColumns { get; set; } = true;
         public bool IncludeRegisteredColumn { get; set; } = false;
         public bool IncludePaidColumn { get; set; } = false;
+        public SignInSheetSort Sort { get; set; } = SignInSheetSort.Topo;
     }
 
     public class SignInSheetPageViewModel
