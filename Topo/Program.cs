@@ -15,7 +15,12 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 builder.Services.AddSingleton<StorageService>();
 builder.Services.AddScoped<ITerrainAPIService, TerrainAPIService>();
-builder.Services.AddScoped<ICacheStore, IndexedDbCacheStore>();
+builder.Services.AddScoped<IndexedDbCacheStore>();
+builder.Services.AddScoped<ICacheStore>(s =>
+{
+    var storage = s.GetRequiredService<StorageService>();
+    return new SignInCacheStore(s.GetRequiredService<IndexedDbCacheStore>(), () => storage.IsRemembered);
+});
 builder.Services.AddScoped<DataCache>();
 builder.Services.AddScoped<ITerrainLocks, TerrainLocks>();
 builder.Services.AddScoped<ILogbookTotalsService, LogbookTotalsService>();

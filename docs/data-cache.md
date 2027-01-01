@@ -20,6 +20,8 @@ Every page that reads from Terrain reads through the cache.
 - Anything that is about to change Terrain, and the background award checks, read Terrain as it is (`CacheScope.Outside`).
 - Pages say when their kept data was read, with a Refresh data button (or their existing refresh button).
 - Not read again for 30 days, an entry is dropped. Logging out removes everything.
+- It stays in the browser after the tab is closed only for someone who ticked Remember Me. For anyone else it is held in memory, so closing or
+  refreshing the tab removes it.
 
 ## What is always read from Terrain
 
@@ -44,5 +46,6 @@ Every request goes through `CacheInvalidationHandler`, which drops what a write 
 
 - A page asks for caching by reading inside a `CacheScope` (`Held`, `Fresh` or `Reread`). Reads outside a scope go straight to Terrain.
 - `PageLoad` is the show-then-refresh flow for a page that shows data; `ReportRefresh` serves the pages that read only for a report.
-- `DataCache` holds the rules; `IndexedDbCacheStore` and `wwwroot/js/dataCache.js` keep the entries in IndexedDB.
+- `DataCache` holds the rules; `IndexedDbCacheStore` and `wwwroot/js/dataCache.js` keep the entries in IndexedDB. `SignInCacheStore` uses them for
+  someone who is remembered, and `MemoryCacheStore` for anyone else.
 - Terrain allows one assumed Scout profile and one calendar selection at a time. `TerrainLocks` holds both, within a tab and across tabs.
