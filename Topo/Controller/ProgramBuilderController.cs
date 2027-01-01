@@ -811,6 +811,12 @@ namespace Topo.Controller
         public ProgramRow? MenuRow { get; private set; }
         public string MenuKind { get; private set; } = "";
 
+        // An activity with no part of the Scout Method chosen is asked for it on its night's card, and one that has some has the list under "more". While
+        // the list is open it stays where it was opened, so that the first tick does not take it away.
+        internal bool AsksMethodOnCard(ProgramRow row) => MenuRow == row && MenuKind == "method" ? _methodMenuOnCard : NeedsMethod(row);
+        private static bool NeedsMethod(ProgramRow row) => row.Activity.Trim() != "" && row.ScoutMethod.Count == 0;
+        private bool _methodMenuOnCard;
+
         internal void OpenMenu(ProgramRow row, string kind)
         {
             if (IsLocked(row))
@@ -819,6 +825,7 @@ namespace Topo.Controller
             }
             MenuRow = row;
             MenuKind = kind;
+            _methodMenuOnCard = NeedsMethod(row);
         }
 
         internal void CloseMenu()

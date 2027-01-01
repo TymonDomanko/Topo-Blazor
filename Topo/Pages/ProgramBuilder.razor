@@ -388,7 +388,7 @@
                                         }
                                         @* an activity with no part of the Scout Method chosen is asked for on the card too, as Terrain will not have it without *@
                                         @{
-                                            var asksMethod = !off && edit.Activity.Trim() != "" && edit.ScoutMethod.Count == 0;
+                                            var asksMethod = !off && AsksMethodOnCard(edit);
                                         }
                                         @if (asksMethod)
                                         {
