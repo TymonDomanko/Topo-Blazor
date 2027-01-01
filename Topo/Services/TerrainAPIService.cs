@@ -37,7 +37,8 @@ namespace Topo.Services
         // Records additional awards (Camper, Walkabout and so on) in Terrain, the way its Record Achievements page does. Each item is a member, an award id
         // and the day awarded. Terrain adds a record each time and cannot be asked to remove one, so the caller checks for existing records first.
         public Task<TerrainCallResult> RecordAdditionalAwardsAsync(string unitId, IEnumerable<(string memberId, string awardId, DateTime awarded)> items);
-        public Task<GetEventCommentsResultModel> GetEventCommentsAsync(string eventId);
+        // Null when Terrain did not give them, which is not the same as there being none
+        public Task<GetEventCommentsResultModel?> GetEventCommentsAsync(string eventId);
         public Task<GetEventsResultModel?> GetOrganisedEventsAsync(string userId);
         public Task<TerrainCallResult> CreateGroupEventAsync(string groupId, string eventJson);
         public Task<TerrainCallResult> PostEventCommentAsync(string eventId, string memberId, string text);
@@ -243,7 +244,12 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}members/{userId}/calendars";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            // null when Terrain did not give the calendars: an error read as an account with none would be sent back as the selection
+            if (!succeeded)
+            {
+                return null;
+            }
             var getCalendarsResultModel = DeserializeObject<GetCalendarsResultModel>(result);
 
             return getCalendarsResultModel;
@@ -265,7 +271,12 @@ namespace Topo.Services
             var fromDateString = fromDate.ToString("s");
             var toDateString = toDate.ToString("s");
             string requestUri = $"{eventsAddress}members/{userId}/events?start_datetime={fromDateString}&end_datetime={toDateString}";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            // null when Terrain did not give the list, which is not the same as there being no events
+            if (!succeeded)
+            {
+                return null;
+            }
             var getEventsResultModel = DeserializeObject<GetEventsResultModel>(result);
 
             return getEventsResultModel;
@@ -289,12 +300,16 @@ namespace Topo.Services
         }
 
         // The comments on an event, newest first. Topo keeps its badge records as comments on one event (see Model/BadgeStore).
-        public async Task<GetEventCommentsResultModel> GetEventCommentsAsync(string eventId)
+        public async Task<GetEventCommentsResultModel?> GetEventCommentsAsync(string eventId)
         {
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}events/{eventId}/comments";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            if (!succeeded)
+            {
+                return null;
+            }
             return DeserializeObject<GetEventCommentsResultModel>(result) ?? new GetEventCommentsResultModel();
         }
 
@@ -910,7 +925,11 @@ namespace Topo.Services
             }
         }
 
-        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "")
+        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "") =>
+            (await SendRequestWithStatus(httpMethod, requestUri, content, xAmzTargetHeader)).Body;
+
+        private async Task<(bool Succeeded, string Body)> SendRequestWithStatus(HttpMethod httpMethod, string requestUri, string content = "",
+            string xAmzTargetHeader = "")
         {
             HttpRequestMessage httpRequest = new HttpRequestMessage(httpMethod, requestUri);
             if (!string.IsNullOrEmpty(content))
@@ -930,14 +949,14 @@ namespace Topo.Services
                 var result = responseContent.Result;
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Response: {result}");
-                return result;
+                return (response.IsSuccessStatusCode, result);
             }
             catch( Exception ex )
             {
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; StatusCode: {response.StatusCode}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Exception: {ex}");
-                return "";
+                return (false, "");
             }
 
         }
