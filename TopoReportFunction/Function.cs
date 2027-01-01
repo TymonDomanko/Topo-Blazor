@@ -55,10 +55,11 @@ public class Function
             Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(syncfusionLicense ?? "");
 
             var requestBody = request.Body;
-            Console.WriteLine(requestBody);
             var reportGenerationRequest = JsonConvert.DeserializeObject<ReportGenerationRequest>(requestBody, _settings);
             if (reportGenerationRequest != null)
             {
+                // Only the kind of report: the request holds members' names and records, which must not end up in the function's log
+                Console.WriteLine($"Report: {reportGenerationRequest.ReportType} as {reportGenerationRequest.OutputType}");
                 var workbook = reportService.CreateWorkbookWithSheets(1);
                 reportService.CurrentUtcOffset = reportGenerationRequest.CurrentUtcOffset;
                 switch (reportGenerationRequest.ReportType)
@@ -167,7 +168,11 @@ public class Function
 
         catch(Exception ex)
         {
-            Console.WriteLine(ex.ToString());
+            // Not the message, which can quote what was being read from the request
+            for (Exception? error = ex; error != null; error = error.InnerException)
+            {
+                Console.WriteLine($"{error.GetType()}{Environment.NewLine}{error.StackTrace}");
+            }
         }
         
 
