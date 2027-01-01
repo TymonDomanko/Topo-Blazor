@@ -27,6 +27,8 @@ namespace Topo.Services
     {
         public Task<AuthenticationResultModel?> LoginAsync(string? branch, string? username, string? password);
         public Task RefreshTokenAsync();
+        // Ends the signed-in session at Terrain's sign-in service, so its refresh token is no use to anyone who finds it
+        public Task RevokeTokenAsync();
         public Task<GetUserResultModel?> GetUserAsync();
         public Task<GetProfilesResultModel> GetProfilesAsync();
         // Throws a TerrainReadException when Terrain does not give the list, as GetUnitApprovals does
@@ -221,6 +223,17 @@ namespace Topo.Services
                     _storageService.TokenExpiry = DateTime.Now.AddSeconds((authenticationResult?.AuthenticationResult?.ExpiresIn ?? 0) - 60);
                 }
             }
+        }
+
+        public async Task RevokeTokenAsync()
+        {
+            var refreshToken = _storageService.AuthenticationResult?.RefreshToken;
+            if (string.IsNullOrEmpty(refreshToken))
+            {
+                return;
+            }
+            var content = JsonConvert.SerializeObject(new RevokeTokenModel { Token = refreshToken, ClientId = _storageService.ClientId });
+            await SendRequest(HttpMethod.Post, cognitoAddress, content, "AWSCognitoIdentityProviderService.RevokeToken");
         }
 
         public async Task<GetProfilesResultModel> GetProfilesAsync()

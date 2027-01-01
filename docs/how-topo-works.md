@@ -130,6 +130,8 @@ The menu is data, not markup. `NavMenuItems.Groups` is a list of groups, each a 
 
 "Remember me" saves the session (`ClientId`, tokens, expiry) in the browser's local storage under the key `TopoSession`. On the next visit `TryRestoreSessionAsync` loads it, forces a token refresh, and runs `CompleteLoginSetupAsync`. If the refresh token is dead it quietly falls back to "not signed in".
 
+Logging out removes the saved session, the data cache and the award checks' findings, asks Cognito to revoke the refresh token, and loads the page again so nothing is left in memory. Work someone saved that has names in it (section report rosters, Program Builder programs, a restored approvals list) is listed on the logout page with a button to remove it (`Model/Login/BrowserRecords.cs`).
+
 ### `Topo/Services/StorageService.cs`: the shared state
 
 A singleton that every service and page can read. It holds:
