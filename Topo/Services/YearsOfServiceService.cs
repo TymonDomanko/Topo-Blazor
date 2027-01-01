@@ -78,6 +78,7 @@ namespace Topo.Services
         private readonly IMembersService _membersService;
         private readonly IBadgeStoreService _badgeStoreService;
         private readonly ILocalStorageService _localStorage;
+        private readonly CheckResultsStore _results;
 
         // The store is read one call at a time: reading it switches the group calendar on and puts it back
         private readonly SemaphoreSlim _storeGate = new SemaphoreSlim(1, 1);
@@ -90,17 +91,18 @@ namespace Topo.Services
         private HashSet<string> _trusted = new HashSet<string>();
         private int _scanning;
 
-        public YearsOfServiceService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, IBadgeStoreService badgeStoreService, ILocalStorageService localStorage)
+        public YearsOfServiceService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, IBadgeStoreService badgeStoreService, ILocalStorageService localStorage, CheckResultsStore results)
         {
             _storageService = storageService;
             _terrainAPIService = terrainAPIService;
             _membersService = membersService;
             _badgeStoreService = badgeStoreService;
             _localStorage = localStorage;
+            _results = results;
         }
 
         private string EnabledKey => $"TopoYearsOfService:{GroupId}";
-        private string CacheKey => $"TopoYosScan:{GroupId}";
+        private string CacheKey => $"{Topo.Model.Login.BrowserRecords.YearsOfServiceScanPrefix}{GroupId}";
 
         public async Task<bool> IsEnabledAsync()
         {
@@ -496,7 +498,7 @@ namespace Topo.Services
             var group = GroupId;
             if (_cache == null || _cacheGroup != group)
             {
-                _cache = string.IsNullOrEmpty(group) ? new YearsOfServiceScanCache() : await _localStorage.GetItemAsync<YearsOfServiceScanCache>(CacheKey) ?? new YearsOfServiceScanCache();
+                _cache = string.IsNullOrEmpty(group) ? new YearsOfServiceScanCache() : await _results.GetAsync<YearsOfServiceScanCache>(CacheKey) ?? new YearsOfServiceScanCache();
                 _cacheGroup = group;
             }
             return _cache;
@@ -506,7 +508,7 @@ namespace Topo.Services
         {
             if (_cache != null && !string.IsNullOrEmpty(GroupId))
             {
-                await _localStorage.SetItemAsync(CacheKey, _cache);
+                await _results.SetAsync(CacheKey, _cache);
             }
         }
 
