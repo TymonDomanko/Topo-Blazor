@@ -128,6 +128,7 @@ namespace Topo.Services
             CachedMembers = new List<KeyValuePair<string, List<MemberListModel>>>();
             _unitId = "";
             GetProfilesResult = null;
+            OwnUnits = null;
         }
         public bool IsYouthMember
         {
@@ -141,6 +142,9 @@ namespace Topo.Services
                 }
             }
         }
+
+        // The signed-in person's own units with their duty in each, as read at sign in, for the Diagnostics page; null when they couldn't be read
+        public MemberUnit[]? OwnUnits { get; set; }
 
         public bool SuppressLastName { get; set; }
 

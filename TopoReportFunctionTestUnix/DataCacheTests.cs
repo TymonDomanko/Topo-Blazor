@@ -221,6 +221,18 @@ namespace TopoReportFunctionTest
         }
 
         [TestMethod]
+        public async Task TheCountIsOfReadsAndNotOfTheNoteThatTerrainWasWrittenTo()
+        {
+            var (store, cache) = await Holding(12);
+            var reads = store.Entries.Count;
+
+            await cache.ForgetAsync(key => false);
+
+            Assert.AreEqual(reads + 1, store.Entries.Count);
+            Assert.AreEqual(reads, await cache.CountAsync());
+        }
+
+        [TestMethod]
         public async Task ClearingLeavesNothingBehindInMemoryOrTheStore()
         {
             var (store, cache) = await Holding(12);

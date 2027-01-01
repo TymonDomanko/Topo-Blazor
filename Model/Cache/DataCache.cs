@@ -196,6 +196,9 @@ namespace Topo.Model.Cache
             await _store.PutAsync(new CacheEntry { Key = ChangedKey, FetchedAt = Milliseconds(UtcNow()), Version = Version });
         }
 
+        // How many reads are kept
+        public async Task<int> CountAsync() => (await _store.KeysAsync()).Count(k => k != ChangedKey);
+
         // Everything goes: the cache holds young people's records, so it does not stay behind after logging out
         public async Task ClearAsync()
         {

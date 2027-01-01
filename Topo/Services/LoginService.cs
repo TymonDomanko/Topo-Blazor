@@ -16,6 +16,8 @@ namespace Topo.Services
         public Task PersistSessionAsync();
         public Task<bool> TryRestoreSessionAsync();
         public Task ClearPersistedSessionAsync();
+        // Whether "Remember Me" has kept a sign in in this browser
+        public Task<bool> IsRememberedAsync();
     }
     public class LoginService : ILoginService
     {
@@ -86,6 +88,7 @@ namespace Topo.Services
             {
                 _storageService.MemberName = _storageService.GetProfilesResult.profiles[0].member?.name ?? "";
                 _storageService.GroupName = _storageService.GetProfilesResult.profiles[0].group?.name ?? "";
+                _storageService.OwnUnits = await GetOwnUnitsAsync();
                 foreach (var profile in _storageService.GetProfilesResult.profiles)
                 {
                     if (profile.group != null && profile.group.roles != null && profile.group.roles.Any(x => x == "group-leader" || x.StartsWith("support-leader-group-")))
@@ -105,6 +108,24 @@ namespace Topo.Services
             _storageService.GroupId = _storageService.Groups.Count == 1 ? _storageService.Groups.FirstOrDefault().Key : "";
             _storageService.GroupName = _storageService.Groups.Count == 1 ? _storageService.Groups.FirstOrDefault().Value : "";
             await CacheSetting.ApplyAsync(_localStorageService, _dataCache);
+        }
+
+        // The signed-in member's units with their duty, or null when they can't be read
+        private async Task<MemberUnit[]?> GetOwnUnitsAsync()
+        {
+            var memberId = _storageService.GetProfilesResult?.profiles?.FirstOrDefault()?.member?.id;
+            if (string.IsNullOrEmpty(memberId))
+            {
+                return null;
+            }
+            try
+            {
+                return (await _terrainAPIService.GetMemberAsync(memberId))?.units;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public async Task PersistSessionAsync()
@@ -160,6 +181,8 @@ namespace Topo.Services
                 return false;
             }
         }
+
+        public async Task<bool> IsRememberedAsync() => await _localStorageService.ContainKeyAsync(SessionStorageKey);
 
         public async Task ClearPersistedSessionAsync()
         {
