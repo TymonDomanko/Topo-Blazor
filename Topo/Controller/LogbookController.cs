@@ -3,6 +3,7 @@ using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using System.Runtime.InteropServices;
 using Topo.Model.Cache;
+using Topo.Model.Common;
 using Topo.Model.Logbook;
 using Topo.Model.Members;
 using Topo.Model.ReportGeneration;
@@ -35,6 +36,8 @@ namespace Topo.Controller
         public ILogbookService _LogbookService { get; set; }
 
         public LogbookPageViewModel model = new LogbookPageViewModel();
+        // Why the members could not be read, when they could not
+        public string ErrorMessage = "";
 
         protected override async Task OnInitializedAsync()
         {
@@ -57,6 +60,7 @@ namespace Topo.Controller
 
         internal async Task UnitChange(string unitId)
         {
+            ErrorMessage = "";
             if (string.IsNullOrEmpty(unitId))
             {
                 model.UnitId = unitId;
@@ -107,7 +111,18 @@ namespace Topo.Controller
         private async Task PopulateMembers()
         {
             using var scope = CacheScope.Begin(CacheMode.Fresh);
-            var allMembers = await _membersService.GetMembersAsync(model.UnitId);
+            ErrorMessage = "";
+            List<MemberListModel> allMembers;
+            try
+            {
+                allMembers = await _membersService.GetMembersAsync(model.UnitId);
+            }
+            catch (TerrainReadException ex)
+            {
+                model.Members = new List<MemberListModel>();
+                ErrorMessage = ex.Message;
+                return;
+            }
             if (model.IncludeLeaders)
                 model.Members = allMembers.OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
             else

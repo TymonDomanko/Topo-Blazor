@@ -96,7 +96,7 @@
         </GridColumns>
         <GridTemplates>
             <EmptyRecordTemplate Context="empty">
-                <span class="text-muted">No approvals to show.</span>
+                <span class="text-muted">@(string.IsNullOrEmpty(ErrorMessage) ? "No approvals to show." : "")</span>
             </EmptyRecordTemplate>
         </GridTemplates>
     </SfGrid>
