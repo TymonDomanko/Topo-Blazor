@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using Topo.Model.Members;
+using Topo.Model.Program;
 using Topo.Model.ReportGeneration;
 using Topo.Model.UnitReport;
 using Topo.Model.SectionReport;
@@ -162,6 +163,7 @@ namespace Topo.Controller
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units ?? new Dictionary<string, string>();
             model.Calendars = await _programService.GetCalendars();
+            model.SelectedCalendars.UnionWith(CalendarChoices.StartTicked(model.Calendars, _storageService.IncludedGroupCalendarId));
             SetPeriod(ThisQuarterStart(), ThisQuarterStart().AddMonths(3).AddDays(-1));
             if (!string.IsNullOrEmpty(_storageService.UnitId) && model.Units.ContainsKey(_storageService.UnitId))
             {
@@ -170,7 +172,7 @@ namespace Topo.Controller
         }
 
         // The calendar named after a unit, if there is one
-        private string? CalendarOf(string unitId) => CalendarMatcher.FindForUnit(model.Calendars, model.Units[unitId]);
+        private string? CalendarOf(string unitId) => CalendarMatcher.FindForUnit(CalendarMatcher.WithoutGroup(model.Calendars, _storageService.GroupId), model.Units[unitId]);
 
         internal void ToggleUnit(string unitId, bool selected)
         {

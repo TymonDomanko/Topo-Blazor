@@ -45,6 +45,12 @@ namespace Topo.Controller
         public string Progress = "";
         private bool _select2Bound;
         private DotNetObjectReference<ProgramController>? _selfReference;
+        // Set when the calendars were selected in code, to show and read them after the next render
+        private bool _showCalendars;
+        // The calendar ticked with the unit
+        private string? _unitCalendarId;
+        // The group calendar goes with the unit's, and stays as the person left it when they pick another unit
+        private bool _groupTicked;
         // The calendar is read again a moment after the calendars or dates change, rather than from a button
         private readonly AutoRun _auto = new AutoRun();
         private const int DateDelayMilliseconds = 800;
@@ -56,12 +62,27 @@ namespace Topo.Controller
                 await JS.InvokeVoidAsync("BindSelect2");
                 _selfReference = DotNetObjectReference.Create(this);
                 await JS.InvokeVoidAsync("bindSelect2Change", _select2Reference, _selfReference);
-                if (model.SelectedCalendars != null && model.SelectedCalendars.Length > 0)
+            }
+
+            // the calendars arrive after the first render, so the box is told what is selected once they are in the list
+            if (_showCalendars)
+            {
+                _showCalendars = false;
+                await JS.InvokeVoidAsync("setSelectedValues", _select2Reference, model.SelectedCalendars);
+                model.CalendarErrorMessage = "";
+                if (model.SelectedCalendars.Length == 0)
+                {
+                    _auto.Stop();
+                    model.Events = null;
+                    Loading = false;
+                    Progress = "";
+                }
+                else
                 {
                     await _auto.RunAsync(LoadEvents);
-                    // nothing else redraws the page once a read that began after the render has finished
-                    StateHasChanged();
                 }
+                // nothing else redraws the page once a read that began after the render has finished
+                StateHasChanged();
             }
         }
 
@@ -111,28 +132,43 @@ namespace Topo.Controller
             model.CalendarSearchFromDate = new DateTime(DateTime.Now.Year, quarterStartMonth, 1);
             model.CalendarSearchToDate = model.CalendarSearchFromDate.AddMonths(4).AddDays(-1);
             model.DateErrorMessage = "";
-            if (!string.IsNullOrEmpty(_storageService.UnitId))
-            {
-                await UnitChange(_storageService.UnitId);
-            }
+            _groupTicked = CalendarChoices.StartTicked(model.Calendars, _storageService.IncludedGroupCalendarId).Length > 0;
+            SelectUnit(_storageService.UnitId);
+            _showCalendars = true;
         }
 
-        internal async Task UnitChange(ChangeEventArgs e)
+        internal void UnitChange(ChangeEventArgs e)
         {
-            var unitId = e.Value?.ToString() ?? "";
-            await UnitChange(unitId);
+            SelectUnit(e.Value?.ToString() ?? "");
+            // the box is changed and the events read once this has been drawn
+            _showCalendars = true;
         }
 
-        internal async Task UnitChange(string unitId)
+        // The unit's calendar and the group's are ticked with the unit, in place of the last unit's; calendars picked by hand stay as they are
+        private void SelectUnit(string unitId)
         {
             model.UnitId = unitId;
-            _storageService.UnitId = model.UnitId;
+            _storageService.UnitId = unitId;
             model.UnitName = _storageService.UnitName;
+
+            var groupId = _storageService.GroupId;
+            var calendars = model.SelectedCalendars.Where(c => c != _unitCalendarId && c != groupId).ToList();
+            _unitCalendarId = CalendarMatcher.FindForUnit(CalendarMatcher.WithoutGroup(model.Calendars, groupId), model.UnitName);
+            if (_unitCalendarId != null && !calendars.Contains(_unitCalendarId))
+            {
+                calendars.Add(_unitCalendarId);
+            }
+            if (_groupTicked)
+            {
+                calendars.Add(groupId!);
+            }
+            model.SelectedCalendars = calendars.ToArray();
         }
 
         public async Task<bool> GetSelections(ElementReference elementReference)
         {
             model.SelectedCalendars = (await JS.InvokeAsync<List<string>>("getSelectedValues", _select2Reference)).ToArray<string>();
+            _groupTicked = model.SelectedCalendars.Contains(_storageService.GroupId);
             model.CalendarErrorMessage = "";
 
             if (model.SelectedCalendars == null || model.SelectedCalendars.Length == 0)
@@ -155,6 +191,8 @@ namespace Topo.Controller
             }
 
             Loading = true;
+            // one read at a time switches the calendars, whatever page asked for it
+            using var calendarLock = await _programService.LockCalendarsAsync(cancellationToken);
             await _programService.SetCalendar(model.SelectedCalendars);
             try
             {

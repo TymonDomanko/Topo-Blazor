@@ -147,6 +147,12 @@ namespace Topo.Services
 
         public bool UseFullNames { get; set; }
 
+        // Chosen in Settings: pages that read events include the group calendar, even when it is switched off in Terrain
+        public bool IncludeGroupCalendar { get; set; } = true;
+        // The group calendar (which has the group's id) when it is to be included, otherwise null. A plain youth's calendars are never
+        // switched, so theirs stay as Terrain has them.
+        public string? IncludedGroupCalendarId => IncludeGroupCalendar && !IsPlainYouth && !string.IsNullOrEmpty(GroupId) ? GroupId : null;
+
         private bool _navMenuIconOnly;
         public bool NavMenuIconOnly
         {
