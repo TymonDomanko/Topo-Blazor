@@ -20,6 +20,7 @@ namespace Topo.Controller
             model.LoginErrorMessage = "";
             if (authenticationResult != null && authenticationResult.AuthenticationSuccessResultModel.AuthenticationResult != null)
             {
+                await _loginService.SetRememberedAsync(model.RememberMe);
                 await _loginService.CompleteLoginSetupAsync();
                 if (model.RememberMe)
                 {
