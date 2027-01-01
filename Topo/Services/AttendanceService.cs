@@ -111,7 +111,7 @@ namespace Topo.Services
         {
             var calendars = await _programService.GetCalendars();
             var unitName = _storageService.GetProfilesResult?.profiles?.FirstOrDefault(p => p.unit?.id == unitId)?.unit?.name;
-            var calendar = CalendarMatcher.FindForUnit(calendars, unitName);
+            var calendar = CalendarMatcher.FindForUnit(CalendarMatcher.WithoutGroup(calendars, _storageService.GroupId), unitName);
             if (calendar == null)
             {
                 return null;

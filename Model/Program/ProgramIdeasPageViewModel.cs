@@ -22,11 +22,11 @@ namespace Topo.Model.Program
         public string[] SelectedCalendars { get; set; } = new string[0];
         public string CalendarErrorMessage { get; set; } = string.Empty;
 
-        // With only one calendar there is nothing to choose, so it starts selected
-        public void SelectTheOnlyCalendar()
+        // The group's calendar starts selected when it is included, and with only one other calendar there is nothing to choose, so it does too
+        public void SelectStartingCalendars(string? includedGroupId)
         {
-            if (Calendars.Count == 1)
-                SelectedCalendars = new[] { Calendars.Keys.First() };
+            var others = Calendars.Keys.Where(id => id != includedGroupId).ToArray();
+            SelectedCalendars = (others.Length == 1 ? others : new string[0]).Concat(CalendarChoices.StartTicked(Calendars, includedGroupId)).ToArray();
         }
 
         public ProgramIdeasRangeOption HistoryRange { get; set; } = ProgramIdeasRangeOption.None;

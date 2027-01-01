@@ -24,23 +24,25 @@ namespace Topo.Services
             }
         }
 
-        // Starts a session with the chosen defaults: the full names tick on every page that has one
+        // Starts a session with the chosen defaults: the full names tick on every page that has one, and whether the group calendar is included
         public static async Task ApplyAsync(ILocalStorageService localStorage, StorageService storage)
         {
             var defaults = await ReadAsync(localStorage);
             if (defaults != null)
             {
                 storage.UseFullNames = defaults.UseFullNames;
+                storage.IncludeGroupCalendar = defaults.IncludeGroupCalendar;
             }
         }
 
-        // Keeps the defaults and puts them to use now: this session's full names setting, and the options the sign in sheet starts from
+        // Keeps the defaults and puts them to use now: this session's full names and group calendar settings, and the options the sign in sheet starts from
         public static async Task SaveAsync(ILocalStorageService localStorage, StorageService storage, UserDefaults defaults)
         {
             defaults.SignIn.UseFullNames = defaults.UseFullNames;
             await localStorage.SetItemAsync(Key, defaults);
             await localStorage.SetItemAsync(SignInOptionsKey, defaults.SignIn);
             storage.UseFullNames = defaults.UseFullNames;
+            storage.IncludeGroupCalendar = defaults.IncludeGroupCalendar;
         }
     }
 }

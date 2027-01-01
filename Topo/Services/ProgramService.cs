@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using System.Globalization;
 using Topo.Model;
 using Topo.Model.Approvals;
+using Topo.Model.BadgeStore;
 using Topo.Model.Program;
 using System;
 using Topo.Model.Members;
@@ -11,6 +12,7 @@ namespace Topo.Services
 {
     public interface IProgramService
     {
+        // The calendars a page can read: those switched on in Terrain, and the group's even when it is off (unless that is turned off in Settings)
         public Task<Dictionary<string, string>> GetCalendars();
         // Every calendar the user has, whether or not it is switched on in Terrain, by id and name. Like GetCalendars it keeps what is on now, which
         // ResetCalendar puts back.
@@ -73,29 +75,22 @@ namespace Topo.Services
             return userId ?? "";
         }
 
-        // What the user has switched on now, kept to put back; while the calendars are switched it is what was kept before they were
-        private async Task ReadCalendars()
+        // What the user has switched on now, kept to put back; while the calendars are switched it is what was kept before they were.
+        // Gives false when Terrain did not give them.
+        private async Task<bool> ReadCalendars()
         {
             var read = await _terrainAPIService.GetCalendarsAsync(GetUser());
             if (!_switched && read != null)
             {
                 _getCalendarsResultModel = read;
             }
+            return read != null;
         }
 
         public async Task<Dictionary<string, string>> GetCalendars()
         {
             await ReadCalendars();
-            if (_getCalendarsResultModel != null && _getCalendarsResultModel.own_calendars != null)
-            {
-                var own_calendars = _getCalendarsResultModel.own_calendars.Where(c => c.selected)
-                    .ToDictionary(x => x.id, x => x.title);
-                var others_calendars = _getCalendarsResultModel.other_calendars.Where(c => c.selected)
-                    .ToDictionary(x => x.id, x => x.title);
-                var calendars = own_calendars.Concat(others_calendars).ToDictionary();
-                return calendars;
-            }
-            return new Dictionary<string, string>();
+            return CalendarChoices.ToRead(_getCalendarsResultModel, _storageService.IncludedGroupCalendarId);
         }
 
         public async Task<Dictionary<string, string>> GetAllCalendars()
@@ -231,11 +226,36 @@ namespace Topo.Services
             return new List<EventListModel>();
         }
 
-        // The unit's events between two days, as Terrain returns them for the calendars currently selected on the account
+        // The unit's events between two days, as Terrain returns them for the calendars currently selected on the account and the group's
         public async Task<List<AwardEventChoice>> GetEventChoices(DateTime fromDate, DateTime toDate, string unitId)
         {
-            var events = await _terrainAPIService.GetEventsAsync(GetUser(), fromDate.Date.AddDays(-1), toDate.Date.AddDays(1));
+            var events = await ReadSelectedAndGroupAsync(fromDate.Date.AddDays(-1), toDate.Date.AddDays(1));
             return AwardEventChoice.ForUnit(events?.results ?? new Event[0], unitId);
+        }
+
+        // Reads the events on the calendars switched on in Terrain, with the group's switched on for the read when it is off
+        private async Task<GetEventsResultModel?> ReadSelectedAndGroupAsync(DateTime from, DateTime to)
+        {
+            // not while another read has other calendars switched on
+            using var calendarLock = await LockCalendarsAsync();
+            var groupId = _storageService.IncludedGroupCalendarId;
+            // when Terrain does not say what is on, nothing could be put back, so the events are read with the calendars as they are
+            var withGroup = groupId != null && await ReadCalendars() ? BadgeStoreCalendars.WithGroupCalendarOn(_getCalendarsResultModel, groupId) : null;
+            if (withGroup == null)
+            {
+                return await _terrainAPIService.GetEventsAsync(GetUser(), from, to);
+            }
+
+            _switched = true;
+            try
+            {
+                await _terrainAPIService.PutCalendarsAsync(GetUser(), withGroup);
+                return await _terrainAPIService.GetEventsAsync(GetUser(), from, to);
+            }
+            finally
+            {
+                await ResetCalendar();
+            }
         }
 
         public async Task<HashSet<string>> GetAttendedMemberIds(string eventId)
@@ -438,6 +458,8 @@ namespace Topo.Services
         public async Task<List<ProgramIdeaItemModel>?> GetProgramIdeas(DateTime fromDate, DateTime? highlightFromDate, string[] selectedCalendars)
         {
             TextInfo myTI = new CultureInfo("en-AU", false).TextInfo;
+            // one read at a time switches the calendars, whatever page asked for it
+            using var calendarLock = await LockCalendarsAsync();
             await SetCalendar(selectedCalendars);
             // Matches GetEventsForDates' own fromDate.AddDays(-1) above - without the day of buffer,
             // an event right at the lookback boundary can be silently excluded.
