@@ -80,6 +80,15 @@
             <label class="form-check-label" for="default-participation">Participate / Lead columns</label>
         </div>
         <div class="mt-1">
+            <label class="me-2" for="default-sort">Sort order</label>
+            <select class="form-select form-select-sm d-inline-block w-auto" id="default-sort" value="@_defaults.SignIn.Sort" @onchange="SortDefaultChange">
+                @foreach (var choice in Topo.Model.Members.SignInSheetLayout.SortChoices)
+                {
+                    <option value="@choice.Sort">@choice.Name</option>
+                }
+            </select>
+        </div>
+        <div class="mt-1">
             <label class="me-2" for="default-attendance">Attendance</label>
             <select class="form-select form-select-sm d-inline-block w-auto" id="default-attendance" value="@(_defaults.SignIn.UseTimeInOutSignature ? "timeinout" : "tickbox")"
                     @onchange="AttendanceDefaultChange">
@@ -264,6 +273,12 @@
         {
             _yosStatus = await _yearsOfService.StatusAsync();
         }
+    }
+
+    private Task SortDefaultChange(ChangeEventArgs e)
+    {
+        var sort = Enum.Parse<Topo.Model.Program.SignInSheetSort>(e.Value?.ToString() ?? "");
+        return DefaultChange(d => d.SignIn.Sort = sort);
     }
 
     private Task AttendanceDefaultChange(ChangeEventArgs e)
