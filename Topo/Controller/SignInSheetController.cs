@@ -171,7 +171,9 @@ namespace Topo.Controller
         private string? FindCalendarForUnit(string? unitName)
         {
             if (string.IsNullOrWhiteSpace(unitName))
+            {
                 return null;
+            }
 
             var name = unitName.Trim();
             var calendars = model.Calendars.Select(c => (id: c.Key, title: c.Value.Trim())).ToList();
@@ -277,7 +279,9 @@ namespace Topo.Controller
 
             // ignore the answer if the user has picked something else in the meantime
             if (request != _previewRequest)
+            {
                 return;
+            }
             PreviewMembers = members;
             PreviewFailed = members == null;
         }
@@ -315,7 +319,9 @@ namespace Topo.Controller
         internal async Task DownloadClick(OutputType outputType)
         {
             if (PreviewMembers == null)
+            {
                 return;
+            }
 
             // no event chosen: the sheet has no event name
             var eventName = string.IsNullOrEmpty(EventId)
