@@ -1,5 +1,6 @@
 ﻿using Blazored.LocalStorage;
 using System.Globalization;
+using Topo.Model.Common;
 using Topo.Model.Login;
 using Topo.Model.Members;
 
@@ -7,7 +8,10 @@ namespace Topo.Services
 {
     public interface IMembersService
     {
+        // Throws a TerrainReadException when Terrain does not give them
         public Task<List<MemberListModel>> GetMembersAsync(string unitId);
+        // For going through several units: one the person is not allowed to read is taken as having no one. Still throws when Terrain fails.
+        public Task<List<MemberListModel>> GetMembersIfAllowedAsync(string unitId);
         public Task<List<MemberListModel>> GetMembersForPatrol(string patrolId, string patrolName);
         public void ClearMemberCache(string unitId);
         public Task<MemberListModel> GetMember(string unitId, string memberId);
@@ -72,10 +76,10 @@ namespace Topo.Services
                 return cachedMembersList;
             }
 
-            var getMembersResultModel = await _terrainAPIService.GetMembersAsync(unitId ?? "");
             var memberList = new List<MemberListModel>();
             if (_storageService.IsYouthMember)
             {
+                // Terrain does not give a youth their unit's members, so it is not asked
                 if (_storageService.GetProfilesResult != null && _storageService.GetProfilesResult.profiles != null && _storageService.GetProfilesResult.profiles.Length > 0)
                 {
                     var usernameSplit = _storageService.GetProfilesResult.username.Split("-");
@@ -95,6 +99,7 @@ namespace Topo.Services
             }
             else
             {
+                var getMembersResultModel = await _terrainAPIService.GetMembersAsync(unitId ?? "");
                 if (getMembersResultModel != null && getMembersResultModel.results != null)
                 {
                     var genders = await GetMemberGendersAsync(unitId);
@@ -128,6 +133,18 @@ namespace Topo.Services
                 scope.Worked[$"members:{unitId}"] = memberList;
             }
             return memberList;
+        }
+
+        public async Task<List<MemberListModel>> GetMembersIfAllowedAsync(string unitId)
+        {
+            try
+            {
+                return await GetMembersAsync(unitId);
+            }
+            catch (TerrainReadException ex) when (ex.Refused)
+            {
+                return new List<MemberListModel>();
+            }
         }
 
         public async Task<List<MemberListModel>> GetMembersForPatrol(string patrolId, string patrolName)

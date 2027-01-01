@@ -4,6 +4,7 @@ using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using System.Text;
 using Topo.Model.Cache;
+using Topo.Model.Common;
 using Topo.Model.Members;
 using Topo.Model.PatrolPlanner;
 using Topo.Model.ReportGeneration;
@@ -61,9 +62,11 @@ namespace Topo.Controller
 
         internal async Task UnitChange(string unitId)
         {
+            var unitChanged = unitId != model.UnitId;
             model.UnitId = unitId;
             _storageService.UnitId = unitId;
             model.UnitName = _storageService.UnitName;
+            ErrorMessage = "";
             if (string.IsNullOrEmpty(unitId))
             {
                 model.Members = new List<PatrolPlannerMember>();
@@ -77,7 +80,22 @@ namespace Topo.Controller
             List<MemberListModel> allMembers;
             using (var ownScope = CacheScope.Current == null ? CacheScope.Begin(CacheMode.Fresh) : null)
             {
-                allMembers = await _membersService.GetMembersAsync(unitId);
+                try
+                {
+                    allMembers = await _membersService.GetMembersAsync(unitId);
+                }
+                catch (TerrainReadException ex)
+                {
+                    ErrorMessage = ex.Message;
+                    if (unitChanged)
+                    {
+                        // the unit left is not shown under the new one; on a refresh the board stays as it is
+                        model.Members = new List<PatrolPlannerMember>();
+                        model.PatrolNames = new List<string>();
+                        _originalPatrolNames = new List<string>();
+                    }
+                    return;
+                }
                 MembersReadUtc = CacheScope.Current!.OldestUtc;
             }
             model.Members = allMembers
@@ -107,6 +125,8 @@ namespace Topo.Controller
             _originalPatrolNames = new List<string>(model.PatrolNames);
         }
 
+        // Why the members could not be read, when they could not
+        public string ErrorMessage = "";
         // When the members on show were read
         public DateTime? MembersReadUtc;
 

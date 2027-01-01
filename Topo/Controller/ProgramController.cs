@@ -199,7 +199,17 @@ namespace Topo.Controller
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
 
-            var eventListModel = await _programService.GetAttendanceForEvent(eventId);
+            ErrorMessage = "";
+            EventListModel eventListModel;
+            try
+            {
+                eventListModel = await _programService.GetAttendanceForEvent(eventId);
+            }
+            catch (TerrainReadException ex)
+            {
+                ErrorMessage = ex.Message;
+                return;
+            }
             var serialisedEventListModel = JsonConvert.SerializeObject(eventListModel);
             var report = await _reportService.GetEventAttendanceReport(groupName, section, unitName, OutputType.Excel, serialisedEventListModel);
 
@@ -211,7 +221,11 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportPdfClick()
         {
-            byte[] report = await AttendanceReport(OutputType.PDF);
+            var report = await AttendanceReport(OutputType.PDF);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
@@ -220,21 +234,36 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportXlsxClick()
         {
-            byte[] report = await AttendanceReport(OutputType.Excel);
+            var report = await AttendanceReport(OutputType.Excel);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
         }
 
-        private async Task<byte[]> AttendanceReport(OutputType outputType = OutputType.PDF)
+        // Null, with the reason on the page, when it can't be made
+        private async Task<byte[]?> AttendanceReport(OutputType outputType = OutputType.PDF)
         {
             using var scope = CacheScope.Begin(CacheMode.Fresh);
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
 
-            var attendanceReportData = await _programService.GenerateAttendanceReportData(model.CalendarSearchFromDate, model.CalendarSearchToDate, model.SelectedCalendars);
+            ErrorMessage = "";
+            AttendanceReportModel attendanceReportData;
+            try
+            {
+                attendanceReportData = await _programService.GenerateAttendanceReportData(model.CalendarSearchFromDate, model.CalendarSearchToDate, model.SelectedCalendars);
+            }
+            catch (TerrainReadException ex)
+            {
+                ErrorMessage = ex.Message;
+                return null;
+            }
             var serialisedAttendanceReportData = JsonConvert.SerializeObject(attendanceReportData);
             var report = await _reportService.GetAttendanceReport(groupName, section, unitName, outputType, serialisedAttendanceReportData, model.CalendarSearchFromDate, model.CalendarSearchToDate);
 

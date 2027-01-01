@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Newtonsoft.Json;
+using Topo.Model.Common;
 using Topo.Model.History;
 using Topo.Model.Members;
 using Topo.Model.ReportGeneration;
@@ -68,10 +69,18 @@ namespace Topo.Controller
         private async Task PopulateMembers()
         {
             using var scope = CacheScope.Begin(CacheMode.Fresh);
-            model.Members = string.IsNullOrEmpty(model.UnitId)
-                ? new List<MemberListModel>()
-                : (await _membersService.GetMembersAsync(model.UnitId))
-                    .OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
+            try
+            {
+                model.Members = string.IsNullOrEmpty(model.UnitId)
+                    ? new List<MemberListModel>()
+                    : (await _membersService.GetMembersAsync(model.UnitId))
+                        .OrderBy(m => m.first_name).ThenBy(m => m.last_name).ToList();
+            }
+            catch (TerrainReadException ex)
+            {
+                model.Members = new List<MemberListModel>();
+                model.ErrorMessage = ex.Message;
+            }
         }
 
         internal async Task MemberChange(ChangeEventArgs e)

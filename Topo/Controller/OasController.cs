@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Topo.Model.Cache;
+using Topo.Model.Common;
 using Topo.Model.OAS;
 using Topo.Model.ReportGeneration;
 using Topo.Services;
@@ -81,7 +82,16 @@ namespace Topo.Controller
             if (!await GetSelections(_select2Reference))
                 return;
 
-            byte[] report = await OASWorksheet(OutputType.PDF);
+            byte[] report;
+            try
+            {
+                report = await OASWorksheet(OutputType.PDF);
+            }
+            catch (TerrainReadException ex)
+            {
+                model.StagesErrorMessage = ex.Message;
+                return;
+            }
             var fileName = $"OAS_Worksheet_{model.UnitName.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
@@ -93,7 +103,16 @@ namespace Topo.Controller
             if (!await GetSelections(_select2Reference))
                 return;
 
-            byte[] report = await OASWorksheet(OutputType.Excel);
+            byte[] report;
+            try
+            {
+                report = await OASWorksheet(OutputType.Excel);
+            }
+            catch (TerrainReadException ex)
+            {
+                model.StagesErrorMessage = ex.Message;
+                return;
+            }
             var fileName = $"OAS_Worksheet_{model.UnitName.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
