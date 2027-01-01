@@ -56,6 +56,7 @@ namespace Topo.Model.Help
 
             // Settings
             ["settings"] = "Settings",
+            ["diagnostics"] = "Diagnostics",
             ["logging"] = "Debug-Logs",
         };
 

@@ -65,6 +65,7 @@ namespace TopoReportFunctionTest
         public void AYouthMemberOnAnyOtherPageGetsItsUsualHelp()
         {
             Assert.AreEqual("Members", HelpPages.PageFor("members", youthMember: true));
+            Assert.AreEqual("Diagnostics", HelpPages.PageFor("diagnostics", youthMember: true));
             Assert.IsNull(HelpPages.PageFor("logout", youthMember: true));
         }
 
