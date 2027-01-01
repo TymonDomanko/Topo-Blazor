@@ -43,6 +43,8 @@ namespace Topo.Controller
 
         public bool Loading;
         public string Progress = "";
+        // Why a report could not be made
+        public string ErrorMessage = "";
         private bool _select2Bound;
         private DotNetObjectReference<ProgramController>? _selfReference;
         // The calendar is read again a moment after the calendars or dates change, rather than from a button
@@ -128,6 +130,7 @@ namespace Topo.Controller
             model.UnitId = unitId;
             _storageService.UnitId = model.UnitId;
             model.UnitName = _storageService.UnitName;
+            ErrorMessage = "";
         }
 
         public async Task<bool> GetSelections(ElementReference elementReference)
@@ -147,6 +150,7 @@ namespace Topo.Controller
         private async Task LoadEvents(CancellationToken cancellationToken)
         {
             model.DateErrorMessage = "";
+            ErrorMessage = "";
             if (model.CalendarSearchToDate < model.CalendarSearchFromDate)
             {
                 model.DateErrorMessage = "The search to date must be after the search from date.";
@@ -174,8 +178,19 @@ namespace Topo.Controller
             }
         }
 
+        // The attendance is of the unit's members, so there is nothing to make it from until one is chosen
+        private bool AttendanceUnitChosen()
+        {
+            ErrorMessage = string.IsNullOrEmpty(_storageService.UnitId) ? "Select a unit to get its attendance." : "";
+            return ErrorMessage == "";
+        }
+
         internal async Task EventAttendanceClick(string eventId)
         {
+            if (!AttendanceUnitChosen())
+            {
+                return;
+            }
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
@@ -192,7 +207,11 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportPdfClick()
         {
-            byte[] report = await AttendanceReport(OutputType.PDF);
+            var report = await AttendanceReport(OutputType.PDF);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
@@ -201,15 +220,24 @@ namespace Topo.Controller
 
         internal async Task AttendanceReportXlsxClick()
         {
-            byte[] report = await AttendanceReport(OutputType.Excel);
+            var report = await AttendanceReport(OutputType.Excel);
+            if (report == null)
+            {
+                return;
+            }
             var fileName = $"Attendance_Report_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
         }
 
-        private async Task<byte[]> AttendanceReport(OutputType outputType = OutputType.PDF)
+        // Null, with the reason on the page, when it can't be made
+        private async Task<byte[]?> AttendanceReport(OutputType outputType = OutputType.PDF)
         {
+            if (!AttendanceUnitChosen())
+            {
+                return null;
+            }
             var groupName = _storageService.GroupName ?? "Group Name";
             var unitName = _storageService.UnitName ?? "Unit Name";
             var section = _storageService.Section;
@@ -224,7 +252,7 @@ namespace Topo.Controller
         internal async Task TermProgramReportXlsxClick()
         {
             byte[] report = await TermProgramReport(OutputType.Excel);
-            var fileName = $"Term_Program_{_storageService.UnitName.Replace(' ', '_')}.xlsx";
+            var fileName = $"Term_Program_{ReportedUnit.Name.Replace(' ', '_')}.xlsx";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/vnd.ms-excel", report);
@@ -233,17 +261,20 @@ namespace Topo.Controller
         internal async Task TermProgramReportPdfClick()
         {
             byte[] report = await TermProgramReport(OutputType.PDF);
-            var fileName = $"Term_Program_{_storageService.UnitName.Replace(' ', '_')}.pdf";
+            var fileName = $"Term_Program_{ReportedUnit.Name.Replace(' ', '_')}.pdf";
 
             // Send the data to JS to actually download the file
             await JS.InvokeVoidAsync("BlazorDownloadFile", fileName, "application/pdf", report);
         }
 
+        // What the term program goes under: it is of the calendars ticked, so it can be made with no unit chosen
+        private (string Name, string Section) ReportedUnit => ReportUnit.For(_storageService.UnitId, _storageService.Units, _storageService.UnitSections,
+            model.Calendars, model.SelectedCalendars, _storageService.GroupName ?? "Group Name");
+
         private async Task<byte[]> TermProgramReport(OutputType outputType = OutputType.PDF)
         {
             var groupName = _storageService.GroupName ?? "Group Name";
-            var unitName = _storageService.UnitName ?? "Unit Name";
-            var section = _storageService.Section;
+            var (unitName, section) = ReportedUnit;
 
             var serialisedTermProgramData = JsonConvert.SerializeObject(model.Events, _settings);
             var report = await _reportService.GetTermProgramReport(groupName, section, unitName, outputType, serialisedTermProgramData);

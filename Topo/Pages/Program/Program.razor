@@ -58,7 +58,7 @@
         <label class="col-sm col-form-label validation-message">@model.DateErrorMessage</label>
     </div>
 
-    <PageStatus Loading="Loading" Progress="@Progress" />
+    <PageStatus Loading="Loading" Progress="@Progress" Error="@ErrorMessage" />
 
     @if (model.Events != null)
     {
