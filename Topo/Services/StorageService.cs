@@ -31,6 +31,8 @@ namespace Topo.Services
         private void NotifyStateChanged() => OnChange?.Invoke();
         public AuthenticationResult? AuthenticationResult { get; set; }
         public DateTime TokenExpiry { get; set; }
+        // Whether the person ticked "Remember Me", so their sign in, and what pages read, may stay in the browser after the tab is closed
+        public bool IsRemembered { get; set; }
         public GetUserResultModel? GetUserResult { get; set; } = null;
         public GetProfilesResultModel? GetProfilesResult { get; set; }
         public string? MemberName { get; set; }

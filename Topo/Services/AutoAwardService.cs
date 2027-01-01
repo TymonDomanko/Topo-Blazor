@@ -118,6 +118,12 @@ namespace Topo.Services
                 return;
             }
             Settings = await _localStorage.GetItemAsync<AutoAwardSettings>(Key) ?? new AutoAwardSettings();
+            // The findings go when someone logs out, so the last check no longer counts and it is due again
+            if (Settings.LastRunUtc.HasValue && !await _checkService.HasScanAsync())
+            {
+                Settings.LastRunUtc = null;
+                Settings.LastSummary = "";
+            }
             _loadedGroup = group;
             Changed?.Invoke();
         }

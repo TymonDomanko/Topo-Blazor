@@ -16,6 +16,8 @@ namespace Topo.Services
         public Task PersistSessionAsync();
         public Task<bool> TryRestoreSessionAsync();
         public Task ClearPersistedSessionAsync();
+        // Right after a sign in: whether it, and what the award checks find, may stay in the browser after the tab is closed
+        public Task SetRememberedAsync(bool remember);
     }
     public class LoginService : ILoginService
     {
@@ -119,11 +121,16 @@ namespace Topo.Services
         {
             var session = await _localStorageService.GetItemAsync<PersistedSession>(SessionStorageKey);
             if (session?.AuthenticationResult == null || string.IsNullOrEmpty(session.AuthenticationResult.RefreshToken))
+            {
+                // nobody is remembered here, so nothing read by someone who closed the tab without logging out should be either
+                await ClearPersistedSessionAsync();
                 return false;
+            }
 
             _storageService.ClientId = session.ClientId;
             _storageService.AuthenticationResult = session.AuthenticationResult;
             _storageService.TokenExpiry = session.TokenExpiry;
+            _storageService.IsRemembered = true;
             _storageService.IsAuthenticated = true;
 
             try
@@ -158,7 +165,21 @@ namespace Topo.Services
 
         public async Task ClearPersistedSessionAsync()
         {
+            // first, so that a read still under way is not put back in the browser after it has been cleared
+            _storageService.IsRemembered = false;
             await _localStorageService.RemoveItemAsync(SessionStorageKey);
+            // the award checks' findings have names in them, so logging out clears them
+            var keys = (await _localStorageService.KeysAsync()).Where(BrowserRecords.IsWorkedOut).ToList();
+            await _localStorageService.RemoveItemsAsync(keys);
+        }
+
+        public async Task SetRememberedAsync(bool remember)
+        {
+            if (!remember)
+            {
+                await ClearPersistedSessionAsync();
+            }
+            _storageService.IsRemembered = remember;
         }
     }
 }

@@ -1,5 +1,4 @@
 using Topo.Model.YearsOfService;
-using Blazored.LocalStorage;
 using Topo.Model.AdditionalAwards;
 using Topo.Model.Members;
 
@@ -43,6 +42,8 @@ namespace Topo.Services
         // level (that level's day when the logbook cannot say). A Scout in more than one unit is checked once.
         // With pacing (the background run) it waits for a gap before each Scout and stops at once if a page needs Terrain.
         Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null);
+        // Whether what a scan found is still held; logging out removes it
+        Task<bool> HasScanAsync();
         // What to hand over for the unit's Scouts: the last scan's findings, against Terrain's records as they are now (so one that has been
         // recorded since is no longer listed). Empty until a scan has run.
         Task<List<AwardRow>> PendingAsync(string unitId);
@@ -62,18 +63,18 @@ namespace Topo.Services
         private readonly StorageService _storageService;
         private readonly ITerrainAPIService _terrainAPIService;
         private readonly IMembersService _membersService;
-        private readonly ILocalStorageService _localStorage;
+        private readonly CheckResultsStore _results;
 
-        public AdditionalAwardCheckService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, ILocalStorageService localStorage, IYearsOfServiceService yearsOfService)
+        public AdditionalAwardCheckService(StorageService storageService, ITerrainAPIService terrainAPIService, IMembersService membersService, CheckResultsStore results, IYearsOfServiceService yearsOfService)
         {
             _yearsOfService = yearsOfService;
             _storageService = storageService;
             _terrainAPIService = terrainAPIService;
             _membersService = membersService;
-            _localStorage = localStorage;
+            _results = results;
         }
 
-        private string CacheKey => $"TopoAwardScan:{_storageService.GroupId}";
+        private string CacheKey => $"{Topo.Model.Login.BrowserRecords.AwardScanPrefix}{_storageService.GroupId}";
         private AwardScanCache? _cache;
         private string _cacheGroup = "";
 
@@ -87,11 +88,13 @@ namespace Topo.Services
             var group = _storageService.GroupId ?? "";
             if (_cache == null || _cacheGroup != group)
             {
-                _cache = await _localStorage.GetItemAsync<AwardScanCache>(CacheKey) ?? new AwardScanCache();
+                _cache = await _results.GetAsync<AwardScanCache>(CacheKey) ?? new AwardScanCache();
                 _cacheGroup = group;
             }
             return _cache;
         }
+
+        public async Task<bool> HasScanAsync() => (await LoadCacheAsync()).ScannedAtUtc != default;
 
         public async Task<AwardScanResult> ScanAsync(IReadOnlyList<string> unitIds, Action<string>? progress, ICheckPacing? pacing = null)
         {
@@ -278,7 +281,7 @@ namespace Topo.Services
             // Members whose logbook could not be read keep what an earlier scan found for them rather than losing it
             var keep = (await LoadCacheAsync()).Missing.Where(m => result.MembersNotRead.Any(n => n == m.MemberName)).ToList();
             _cache = new AwardScanCache { ScannedAtUtc = DateTime.UtcNow, Missing = missing.Concat(keep).ToList() };
-            await _localStorage.SetItemAsync(CacheKey, _cache);
+            await _results.SetAsync(CacheKey, _cache);
 
             var rows = AwardCheckRows.Pending(_cache.Missing, tiers, terrainRecords);
             result.ToBePresented = rows.Count(r => r.Status == AwardRowStatus.ToBePresented);
@@ -400,7 +403,7 @@ namespace Topo.Services
                 // They are in Terrain now, so no longer found by the last scan
                 var cache = await LoadCacheAsync();
                 cache.Missing.RemoveAll(m => written.Any(w => w.Key == m.MemberId + "|" + m.AwardId));
-                await _localStorage.SetItemAsync(CacheKey, cache);
+                await _results.SetAsync(CacheKey, cache);
             }
             return summary;
         }
